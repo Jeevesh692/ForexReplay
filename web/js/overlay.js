@@ -43,6 +43,11 @@ export function zoneFromDrag(pair, startPrice, endPrice, time) {
   return { pair, top: Math.max(startPrice, endPrice), bottom: Math.min(startPrice, endPrice), time, date: new Date(time * 1000).toISOString().slice(0, 10) };
 }
 
+/** The first setup worth jumping to: its lead-in must still be ahead of the clock. Null when none is left. */
+export function nextSetup(setups, now, leadSeconds) {
+  return (setups || []).find((s) => s.t - leadSeconds > now) || null;
+}
+
 /** Marked zones: through the app's server into backtester/marked_zones.json, and kept in the browser too. */
 export class MarkedZones {
   constructor() {

@@ -34,6 +34,9 @@
     <button class="plain toggle" id="layout-toggle" title="Two charts side by side, on the same replay clock">&#9707; 2 charts</button>
     <button class="plain toggle" id="overlay-open" title="What the backtester detected: swings, sweeps, MSS, zones, trades">Overlay</button>
     <button class="plain toggle" id="mark-zone" title="Mark zone: drag up or down over a support or resistance range">Mark zone</button>
+    <button class="plain" id="next-setup" title="During a replay: jump to shortly before the next time a setup starts forming">Next setup</button>
+    <button class="plain" id="setup-take" hidden>Take</button>
+    <button class="plain" id="setup-skip" hidden>Skip</button>
     <div class="spacer"></div>
     <div class="clock" id="clock"></div>
     <button class="plain replay-start" id="replay-toggle" title="Start a replay: click here, then click the candle to start from">&#9198; Replay</button>
@@ -445,6 +448,7 @@
     <p class="muted">What the code detected, for checking by eye. Unverified. During a replay only what had closed by the current candle shows.</p>
     <label class="check"><input type="checkbox" id="overlay-on"> Show the overlay</label>
     <div id="overlay-kinds" class="overlay-kinds"></div>
+    <label>Next setup stops <input type="number" id="setup-lead" min="0" max="500" step="1" value="12" style="width:64px"> 5-minute candles before it</label>
     <p class="muted small" id="overlay-status"></p>
     <div class="dialog-actions"><button type="button" class="plain bordered" id="overlay-undo">Remove my last marked zone</button>
       <span class="spacer"></span><button type="button" class="plain bordered" id="overlay-close">Close</button></div>

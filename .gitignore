@@ -37,3 +37,4 @@ _site/
 data_external/
 backtester/output/
 backtester/marked_zones.json
+backtester/setup_decisions.jsonl

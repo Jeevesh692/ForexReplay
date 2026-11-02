@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleanOverlay, KINDS, tradeAt, visibleAt, zoneFromDrag } from "../js/overlay.js";
+import { cleanOverlay, KINDS, nextSetup, tradeAt, visibleAt, zoneFromDrag } from "../js/overlay.js";
 
 test("an item shows only once the clock has reached the moment it became known", () => {
   const items = [{ r: 100 }, { r: 200 }, { r: 300 }];
@@ -35,6 +35,14 @@ test("settings: off by default, everything ticked, nonsense ignored", () => {
   assert.equal(saved.kinds.swings, false);
   assert.equal(saved.kinds.fvgs, true);
   assert.equal(cleanOverlay({ on: "yes" }).on, false);
+});
+
+test("next setup: the first whose lead-in is still ahead of the clock", () => {
+  const setups = [{ t: 1000 }, { t: 5000 }, { t: 9000 }];
+  assert.equal(nextSetup(setups, 0, 600).t, 1000);
+  assert.equal(nextSetup(setups, 500, 600).t, 5000); // 1000 - 600 has already passed
+  assert.equal(nextSetup(setups, 9000, 0), null);
+  assert.equal(nextSetup(undefined, 0, 0), null);
 });
 
 test("a marked zone keeps top above bottom whichever way the mouse went", () => {

@@ -74,6 +74,10 @@ def export_pair(pair: str, cfg: dict, reference_adr) -> dict:
             zones.append({"t0": int(t0.timestamp()), "t1": int(t1.timestamp()), "b": price(z.bottom), "h": price(z.top),
                           "st": round(z.strength, 2), "n": z.bounces, "r": int(t0.timestamp())})
 
+    # Next setup: loose conditions only, the moment a side of the Asia range is first swept. A setup "starting to
+    # form", not a trade. Sorted, so the replay's button walks forward through them.
+    setups = sorted(({"t": s["t"], "s": s["s"]} for s in items["sweeps"]), key=lambda s: s["t"])
+
     out_trades = []
     for t in trades:
         out_trades.append({
@@ -86,7 +90,7 @@ def export_pair(pair: str, cfg: dict, reference_adr) -> dict:
         "pair": pair, "strategy": cfg["strategy"], "parameter_set": cfg["parameter_set"], "partial_variant": cfg["partial_variant"],
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "note": "Unverified: what the code detected, for checking by eye.",
-        "swings": swings, "fvgs": fvgs, "zones": zones, "trades": out_trades, **items,
+        "setups": setups, "swings": swings, "fvgs": fvgs, "zones": zones, "trades": out_trades, **items,
     }
 
 

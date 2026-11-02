@@ -40,6 +40,7 @@ from .config import JOURNALS_DIR, PROJECT_ROOT
 
 WEB_ROOT = PROJECT_ROOT / "web"
 MARKED_ZONES = PROJECT_ROOT / "backtester" / "marked_zones.json"
+SETUP_DECISIONS = PROJECT_ROOT / "backtester" / "setup_decisions.jsonl"
 VENDOR_DIR = WEB_ROOT / "vendor"
 CHART_LIB = VENDOR_DIR / "lightweight-charts.standalone.production.js"
 CHART_LIB_URL = ("https://cdn.jsdelivr.net/npm/lightweight-charts@5/dist/"
@@ -119,6 +120,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_PUT(self):  # noqa: N802
         if self.path == "/api/marked-zones":
             self._marked_zones()
+        elif self.path == "/api/setup-decisions":
+            self._setup_decision()
         elif self.path.startswith("/api/screenshots/"):
             self._screenshot("PUT")
         elif self.path.startswith("/api/strategies/"):
@@ -197,6 +200,16 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(data.get("zones"), list):
                 raise ValueError("zones must be a list")
             MARKED_ZONES.write_text(json.dumps(data, indent=1), encoding="utf-8")
+            self._json({"ok": True})
+        except (backtests.BacktestError, ValueError) as err:
+            self._json({"error": str(err)}, 400)
+
+    def _setup_decision(self) -> None:
+        """One take or skip from the Next setup button, added to backtester/setup_decisions.jsonl."""
+        try:
+            line = json.dumps(self._read_json())
+            with open(SETUP_DECISIONS, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
             self._json({"ok": True})
         except (backtests.BacktestError, ValueError) as err:
             self._json({"error": str(err)}, 400)

@@ -12,7 +12,7 @@ import { openStore } from "./store.js";
 import { TradeNotes } from "./tradenotes.js";
 import { ChartView } from "./chart.js";
 import { DrawingLayer } from "./drawinglayer.js";
-import { ChartOverlay, cleanOverlay, KINDS as OVERLAY_KINDS, loadOverlay, MarkedZones, STORAGE_KEY as KEY_OVERLAY, zoneFromDrag } from "./overlay.js";
+import { ChartOverlay, cleanOverlay, KINDS as OVERLAY_KINDS, loadOverlay, MarkedZones, nextSetup, STORAGE_KEY as KEY_OVERLAY, zoneFromDrag } from "./overlay.js";
 import { cleanIndicators, STORAGE_KEY as KEY_INDICATORS } from "./indicators.js";
 import { LayerGroup } from "./layergroup.js";
 import {
@@ -779,6 +779,36 @@ async function boot() {
     setHint(on ? "Mark zone: drag up or down over a price range. Press Mark zone again to finish." : null);
   });
   overlayShared.marked.load().then(redrawOverlays);
+
+  // Next setup: forward through the replay to shortly before a setup starts forming, then decide on it.
+  // Only ever forward, one reveal like any other, so no candle past the stopping point is shown.
+  let setupAtHand = null;
+  const showDecision = (on) => { $("setup-take").hidden = !on; $("setup-skip").hidden = !on; };
+  $("next-setup").addEventListener("click", async () => {
+    if (!clock.active) { setHint("Next setup works during a replay. Start one first."); return; }
+    overlayShared.data = overlayShared.data || await loadOverlay(manifest.symbol);
+    if (!overlayShared.data) { setHint("No setups yet. Run: python -m backtester.export_overlay"); return; }
+    const lead = Math.max(0, Number($("setup-lead").value) || 0) * 300;
+    const found = nextSetup(overlayShared.data.setups, overlayShared.now(), lead);
+    if (!found) { setHint("No more setups in this data."); return; }
+    let position = clock.position;
+    while (position < m5.length && m5.time[position] + manifest.bar_seconds <= found.t - lead) position++;
+    clock.advance(position - clock.position);
+    setupAtHand = found;
+    showDecision(true);
+    setHint("Replay forward as normal, then press Take or Skip.");
+  });
+  const decide = async (decision) => {
+    const entry = { pair: manifest.symbol, setup_time: setupAtHand.t, decision, at: overlayShared.now() };
+    setupAtHand = null;
+    showDecision(false);
+    setHint(`Logged: ${decision}.`);
+    try {
+      await fetch("/api/setup-decisions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry) });
+    } catch { /* the website has no server: the decision is not kept */ }
+  };
+  $("setup-take").addEventListener("click", () => decide("take"));
+  $("setup-skip").addEventListener("click", () => decide("skip"));
   renderOverlayForm();
   if (overlayShared.settings.on) applyOverlay();
 
