@@ -1,7 +1,7 @@
 """Run a strategy config over the pairs and write the Excel log and the report.
 
-    python -m backtester.run                                  # Asia Sweep, every pair, longest data
-    python -m backtester.run --source forexreplay             # on the app's own candles, for comparing with manual trades
+    python -m backtester.run --source forexreplay --variants  # the main run: the candles you replay, about 15 months
+    python -m backtester.run --since 2024-11-01               # about 2 years of FXCM data (it has gaps: DATA_INVENTORY.md)
     python -m backtester.run --pairs EURUSD GBPUSD --set rr=2.5 partial_variant=a
     python -m backtester.run --variants                       # the rulebook's comparison table
 """
@@ -74,9 +74,10 @@ def summary_line(trades: pd.DataFrame) -> dict:
     return s
 
 
-def variants_table(market: Market, base: dict, focus: list[str] | None = None) -> pd.DataFrame:
-    """Sections 7, 8, 9: the three partial variants, both sides or first side only, exits at 19:00 and 19:30."""
-    rows = {}
+def variants_table(market: Market, base: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Sections 7, 8, 9: the three partial variants, both sides or first side only, exits at 19:00 and 19:30.
+    Returns (all instruments, EURUSD and GBPUSD)."""
+    every, focus = {}, {}
     for variant in "abc":
         for first_only in (False, True):
             for exit_at in ("19:00", "19:30"):
@@ -84,10 +85,10 @@ def variants_table(market: Market, base: dict, focus: list[str] | None = None) -
                 cfg.update(partial_variant=variant, first_side_only=first_only, time_exit_ist=exit_at,
                            parameter_set=f"partial-{variant}/{'first-side' if first_only else 'both-sides'}/exit-{exit_at}")
                 trades, _ = run_all(market, cfg)
-                keep = trades[trades["pair"].isin(focus)] if focus and len(trades) else trades
-                rows[cfg["parameter_set"]] = summary_line(keep)
-                print(cfg["parameter_set"], rows[cfg["parameter_set"]].get("trades"), flush=True)
-    return pd.DataFrame.from_dict(rows, orient="index")
+                every[cfg["parameter_set"]] = summary_line(trades)
+                focus[cfg["parameter_set"]] = summary_line(trades[trades["pair"].isin(["EURUSD", "GBPUSD"])])
+                print(cfg["parameter_set"], every[cfg["parameter_set"]].get("trades"), flush=True)
+    return pd.DataFrame.from_dict(every, orient="index"), pd.DataFrame.from_dict(focus, orient="index")
 
 
 def write_report(trades: pd.DataFrame, source: str, cfg: dict, path: Path, extra: str = "") -> None:
@@ -117,6 +118,7 @@ def main() -> None:
     parser.add_argument("--pairs", nargs="*", default=ALL_PAIRS)
     parser.add_argument("--set", nargs="*", default=[], metavar="key=value")
     parser.add_argument("--variants", action="store_true")
+    parser.add_argument("--since", help="use candles from this date on, for example 2024-11-01")
     args = parser.parse_args()
     cfg = load_yaml(args.config)
     for item in args.set:
@@ -125,6 +127,8 @@ def main() -> None:
             raise SystemExit(f"{key}: not a setting in {args.config}")
         cfg[key] = parse_value(value)
     market = Market(args.source, args.pairs, cfg)
+    if args.since:
+        market.candles = {pair: frame.loc[args.since:] for pair, frame in market.candles.items()}
     OUTPUT.mkdir(exist_ok=True)
     name = f"{cfg['strategy']}_{args.source}"
     trades, skipped = run_all(market, cfg)
@@ -133,8 +137,7 @@ def main() -> None:
     write_excel(trades, OUTPUT / f"{name}.xlsx", skipped)
     extra = ""
     if args.variants:
-        table = variants_table(market, cfg)
-        focus = variants_table(market, cfg, ["EURUSD", "GBPUSD"])
+        table, focus = variants_table(market, cfg)
         columns = ["trades", "win_rate", "expectancy_r", "ci95_low", "ci95_high", "max_drawdown_r", "longest_losing_streak", "partial_rate"]
         extra = ("## Variants, EURUSD and GBPUSD (sections 7, 8, 9)\n\n" + markdown_table(focus[columns], "variant") +
                  "\n\n## Variants, all instruments\n\n" + markdown_table(table[columns], "variant") +

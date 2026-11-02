@@ -4,6 +4,8 @@ Every call Claude made alone while Jeevesh was away, as he asked. Each is a sett
 
 ## Data
 
+- **Focus on the last 1 to 2 years (Jeevesh, 2 Nov 2026: "I only need like 1 to 2 years").** The main run is the FundedNext candles you replay, about 15 months. A second run covers FXCM from 1 Nov 2024, about 2 years with gaps. The 14-year run was stopped before it finished. The older data is on disk but unused.
+
 - **Source: FXCM, not Dukascopy.** Dukascopy's public feed now answers every request with HTTP 429 and points to a paid S3 bucket: it needs your own AWS account and bills you per download. Claude did not try to get round that limit. FXCM's public files are free and need no key: 1-minute bid and ask, 2012 onward, seven pairs. The script keeps a Dukascopy mode that stops at the 429.
 - **No gold beyond the app's own 15 months.** FXCM has no XAUUSD, so gold uses the FundedNext minutes.
 - **FXCM's clock was checked, not assumed.** On the overlap with FundedNext GBPUSD (69,163 M5 candles), 5-minute changes correlate 0.983 at zero shift and about 0.04 at 1 hour either way or 0.01 at 5 minutes, and median price difference is 0.1 pip. The match holds in every quarter, so it survives daylight saving. FXCM's times are UTC.
@@ -58,7 +60,7 @@ Every call Claude made alone while Jeevesh was away, as he asked. Each is a sett
 - **Zones on the overlay are a snapshot at 11:30 IST each day.** Partials read zones at each entry, so a trade later in the day can use a slightly different set.
 - **Mark zone records the replay's "now", or the chart's right edge outside a replay,** so the comparison asks the algorithm about the same moment you were looking at.
 - **Next setup = the first sweep of either side of the Asia range.** It uses loose conditions on purpose. It only moves forward, like playing the replay.
-- **The max-stop study uses data to the end of 2023 only, and no partials.** 2024 on stays unseen, so a choice made from it can still be tested honestly. Gold has too little data to hold any back.
+- **The max-stop study uses FXCM 2024 and 2025 only, and no partials.** 2026 stays unseen, so a choice made from it can still be tested honestly. Gold has too little data to hold any back.
 - **No tuning was done.** All reported numbers use the rulebook's defaults; variants are listed, none chosen by results.
 - **Changes to the app:** two toolbar buttons plus Next setup, one dialog, `overlay.js`, and two routes in `server.py`. The overlay is off by default. Nothing was pushed or deployed.
 - **The app's normal "start day" routine (build log, version) was not followed** on this branch; these files replace it until you merge.

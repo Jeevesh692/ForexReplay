@@ -85,7 +85,7 @@ def write_excel(trades: pd.DataFrame, path: Path, skipped: pd.DataFrame | None =
 def markdown_table(table: pd.DataFrame, index_name: str = "") -> str:
     def cell(value):
         if isinstance(value, (float, np.floating)):
-            return "" if np.isnan(value) else f"{value:.3f}"
+            return "" if np.isnan(value) else f"{value:.0f}" if float(value).is_integer() else f"{value:.3f}"
         return str(value)
     head = [index_name] + list(table.columns)
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]

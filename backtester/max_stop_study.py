@@ -2,9 +2,8 @@
 
     python -m backtester.max_stop_study
 
-A grid of limits as a share of each pair's ADR10, plus the fixed pip limits, run per pair. Only data up to the
-end of `IN_SAMPLE_END` is used: everything later stays unseen, so a value chosen here can still be tested
-honestly. Read the tables for a stable plateau, never the single best cell.
+A grid of limits as a share of each pair's ADR10, plus the fixed pip limits, run per pair. Only FXCM's 2024 and
+2025 are used (about 2 years, with gaps): 2026 stays unseen, so a value chosen here can still be tested honestly. Read the tables for a stable plateau, never the single best cell.
 """
 
 from __future__ import annotations
@@ -17,14 +16,14 @@ from .data import HERE, load_yaml
 from .report import markdown_table, stats, with_time_order
 from .run import ALL_PAIRS, FXCM_HAS_NO, REPORTS, Market, Run
 
-IN_SAMPLE_END = "2023-12-31"
+IN_SAMPLE_START, IN_SAMPLE_END = "2024-01-01", "2025-12-31"
 FRACTIONS = [0.10, 0.125, 0.15, 0.175, 0.20, 0.225, 0.25, 0.275, 0.30]
 PIPS = [8, 10, 13, 16, 20]
 
 
 def trial(market: Market, pair: str, cfg: dict) -> dict:
     candles = market.candles[pair]
-    part = candles if pair in FXCM_HAS_NO else candles.loc[:IN_SAMPLE_END]
+    part = candles if pair in FXCM_HAS_NO else candles.loc[IN_SAMPLE_START:IN_SAMPLE_END]
     trades = Run(pair, part, cfg, market.reference_adr).run()
     return stats(with_time_order(pd.DataFrame(trades))) if trades else {"trades": 0}
 
@@ -35,7 +34,7 @@ def main() -> None:
     market = Market("fxcm", ALL_PAIRS, base)
     lines = ["# Max-stop study (rule 6.6)", "",
              "**IN-SAMPLE AND EXPLORATORY. UNVERIFIED until the trades are checked against the manual log.**", "",
-             f"Data up to {IN_SAMPLE_END} (gold: all it has, about 15 months, so its table is thin and not held out). "
+             f"Data {IN_SAMPLE_START} to {IN_SAMPLE_END} (gold: all it has, about 15 months, so its table is thin and not held out). "
              "No partials, so the stop filter is measured alone. Expectancy is net R per trade.",
              f"Trials: {len(FRACTIONS) + len(PIPS)} per instrument. Pick from a stable plateau, not the best cell. "
              "With this many trials the best cell is expected to look good by chance.", ""]

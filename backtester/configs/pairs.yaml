@@ -7,6 +7,6 @@ GBPUSD: { pip: 0.0001, digits: 5, contract_size: 100000, spread_pips: 0.4, round
 USDJPY: { pip: 0.01,   digits: 3, contract_size: 100000, spread_pips: 0.6, round_grid_pips: 50 }
 USDCAD: { pip: 0.0001, digits: 5, contract_size: 100000, spread_pips: 0.4, round_grid_pips: 50 }
 AUDUSD: { pip: 0.0001, digits: 5, contract_size: 100000, spread_pips: 0.3, round_grid_pips: 50 }
-NZDUSD: { pip: 0.0001, digits: 5, contract_size: 100000, spread_pips: 0.9, round_grid_pips: 50 }
-USDCHF: { pip: 0.0001, digits: 5, contract_size: 100000, spread_pips: 0.8, round_grid_pips: 50 }
+NZDUSD: { pip: 0.0001, digits: 5, contract_size: 100000, spread_pips: 0.3, round_grid_pips: 50 }
+USDCHF: { pip: 0.0001, digits: 5, contract_size: 100000, spread_pips: 0.5, round_grid_pips: 50 }
 XAUUSD: { pip: 0.10,   digits: 2, contract_size: 100,    spread_pips: 4.5, round_grid_pips: 100 }
