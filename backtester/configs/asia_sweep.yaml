@@ -1,0 +1,78 @@
+# Asia Sweep. Every number the strategy uses lives here. Section numbers are ASIA_SWEEP_RULES.md.
+# Ambiguous choices are explained in DECISIONS.md.
+strategy: asia_sweep
+parameter_set: default
+
+# 2. Windows, IST. A candle is inside a window if open >= start and open < end.
+asia_start_ist: "05:30"
+asia_end_ist: "11:30"
+entry_start_ist: "11:30"
+entry_end_ist: "17:30"
+time_anchor: ist_fixed       # ist_fixed | london (london: all but the Asia start move 1 hour earlier in UK summer)
+min_asia_candles: 24         # fewer than this (2 hours) means no market that morning: no range to trade
+
+# 3. Sweep. [OPTION] off by default: null means no limit.
+sweep_min_adr: null          # p, playbook: 0.02
+sweep_max_adr: null          # Pmax, playbook: 0.30
+
+# 4. MSS
+swing_left_bars: 2
+swing_right_bars: 0
+mss_mode: mine               # mine | playbook
+mss_on_extreme_candle: false # may the candle that printed H also be the MSS? See DECISIONS.md
+mss_max_candles: 12          # playbook mode only
+displacement_body: 0.6       # playbook mode only
+displacement_m5_adr: 0.08    # playbook mode only
+fvg_min_adr: 0.01            # playbook mode only
+
+# 5. Stop and target
+sl_buffer_pips: 0.0
+rr: 2.0
+
+# 6. Stop-size filter
+max_sl_pips: 13.0
+max_sl_mode:                 # pips | adr, per pair; anything not listed uses `default`
+  default: adr
+  EURUSD: pips
+  GBPUSD: pips
+max_sl_fraction: null        # a fixed fraction of the pair's ADR10, overriding the above (the 6.6 study)
+after_skip: continue         # continue: a new high and a new MSS may still give the first trade | dead
+sl_tighten_to_resistance: false
+
+# 7. Partials
+partial_variant: c           # a: none | b: first zone touch | c: touch + stall
+partial_fraction: 0.5
+partial_stall_candles: 2
+partial_sideways_candles: 4
+
+# 8. Trades per day
+reentry_end_ist: "18:30"
+max_trades_per_side: 2
+max_trades_per_day: 4
+first_side_only: false
+
+# 9. Open trades and filters
+time_exit_ist: "19:00"
+htf_bias_filter: false       # [OPTION] only sell below, buy above, the previous day's midpoint
+asia_width_max_adr: null     # [OPTION] playbook: 0.40
+skip_weekdays: []            # [OPTION] 0 = Monday
+news_filter: false           # [OPTION] needs a calendar file: news_file
+news_file: null
+news_minutes_before: 5
+news_minutes_after: 30
+
+# 10. Costs
+slippage_pips: 0.0
+commission_per_lot: 4.0
+cost_multiplier: 1.0
+
+# 11. Support/resistance zones
+sr_lookback_days: 4
+sr_pivot_timeframe: M15      # M15 | M5
+sr_pivot_bars: 3
+sr_zone_max_width: 0.05      # x ADR10
+sr_bounce_min: 0.10          # x ADR10
+sr_half_life_hours: 24
+sr_round_bonus: 0.5
+sr_min_strength: 1.5
+sr_min_bounces: 2
