@@ -32,6 +32,8 @@
     <button class="plain" id="sessions-settings" title="Session settings: names, timezones, hours, colours" aria-label="Session settings">&#9881;</button>
     <button class="plain toggle" id="indicators-open" title="Indicators: SMA, EMA, VWAP and RSI">Indicators</button>
     <button class="plain toggle" id="layout-toggle" title="Two charts side by side, on the same replay clock">&#9707; 2 charts</button>
+    <button class="plain toggle" id="overlay-open" title="What the backtester detected: swings, sweeps, MSS, zones, trades">Overlay</button>
+    <button class="plain toggle" id="mark-zone" title="Mark zone: drag up or down over a support or resistance range">Mark zone</button>
     <div class="spacer"></div>
     <div class="clock" id="clock"></div>
     <button class="plain replay-start" id="replay-toggle" title="Start a replay: click here, then click the candle to start from">&#9198; Replay</button>
@@ -436,6 +438,16 @@
       <button type="button" class="plain bordered" id="fib-cancel">Cancel</button>
       <button type="button" class="primary" id="fib-apply">Apply</button>
     </div>
+  </dialog>
+
+  <dialog id="overlay-dialog" class="dialog">
+    <h2>Backtester overlay</h2>
+    <p class="muted">What the code detected, for checking by eye. Unverified. During a replay only what had closed by the current candle shows.</p>
+    <label class="check"><input type="checkbox" id="overlay-on"> Show the overlay</label>
+    <div id="overlay-kinds" class="overlay-kinds"></div>
+    <p class="muted small" id="overlay-status"></p>
+    <div class="dialog-actions"><button type="button" class="plain bordered" id="overlay-undo">Remove my last marked zone</button>
+      <span class="spacer"></span><button type="button" class="plain bordered" id="overlay-close">Close</button></div>
   </dialog>
 
   <dialog id="shortcuts-dialog" class="dialog">

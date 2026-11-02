@@ -39,6 +39,7 @@ from . import backtests, strategy_folders
 from .config import JOURNALS_DIR, PROJECT_ROOT
 
 WEB_ROOT = PROJECT_ROOT / "web"
+MARKED_ZONES = PROJECT_ROOT / "backtester" / "marked_zones.json"
 VENDOR_DIR = WEB_ROOT / "vendor"
 CHART_LIB = VENDOR_DIR / "lightweight-charts.standalone.production.js"
 CHART_LIB_URL = ("https://cdn.jsdelivr.net/npm/lightweight-charts@5/dist/"
@@ -93,6 +94,8 @@ class Handler(SimpleHTTPRequestHandler):
         if route == "/api/health":
             self._json({"ok": True, "version": __version__,
                         "chart_library": chart_library_version()})
+        elif route == "/api/marked-zones":
+            self._json({"zones": json.loads(MARKED_ZONES.read_text(encoding="utf-8"))["zones"] if MARKED_ZONES.exists() else []})
         elif route == "/api/backtests":
             self._json({"backtests": backtests.list_backtests(self.journals_root)})
         elif route.startswith("/api/backtests/"):
@@ -114,7 +117,9 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_PUT(self):  # noqa: N802
-        if self.path.startswith("/api/screenshots/"):
+        if self.path == "/api/marked-zones":
+            self._marked_zones()
+        elif self.path.startswith("/api/screenshots/"):
             self._screenshot("PUT")
         elif self.path.startswith("/api/strategies/"):
             self._strategy()
@@ -182,6 +187,17 @@ class Handler(SimpleHTTPRequestHandler):
                 self._json(backtests.save(journal, backtest_id, self._read_json(), self.journals_root))
         except FileNotFoundError as err:
             self._json({"error": str(err)}, 404)
+        except (backtests.BacktestError, ValueError) as err:
+            self._json({"error": str(err)}, 400)
+
+    def _marked_zones(self) -> None:
+        """The Mark zone tool's zones, for the backtester's comparison (backtester/compare_zones.py)."""
+        try:
+            data = self._read_json()
+            if not isinstance(data.get("zones"), list):
+                raise ValueError("zones must be a list")
+            MARKED_ZONES.write_text(json.dumps(data, indent=1), encoding="utf-8")
+            self._json({"ok": True})
         except (backtests.BacktestError, ValueError) as err:
             self._json({"error": str(err)}, 400)
 

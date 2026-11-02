@@ -111,9 +111,11 @@ def build(pair: str) -> pd.DataFrame | None:
     weeks = sorted((RAW / pair).glob("*.csv.gz"))
     if not weeks:
         return None
-    minutes = pd.concat(read_fxcm_week(p) for p in weeks).sort_index()
-    minutes = minutes[~minutes.index.duplicated(keep="last")]
-    m5 = to_m5(minutes)
+    # One week at a time: 14 years of minutes at once ran out of memory. Weeks split at the weekend close,
+    # so no 5-minute candle is cut in two; where two files overlap, the later one wins.
+    parts = [to_m5(week) for week in map(read_fxcm_week, weeks) if len(week)]
+    m5 = pd.concat(parts).sort_index()
+    m5 = m5[~m5.index.duplicated(keep="last")]
     write_mt5_format(m5, pair, OUT / f"{pair}_M5_fxcm.csv.gz")
     return m5
 

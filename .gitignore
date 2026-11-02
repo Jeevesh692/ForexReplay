@@ -36,3 +36,4 @@ _site/
 # Backtester: downloaded data and outputs are reproducible and stay out of git
 data_external/
 backtester/output/
+backtester/marked_zones.json

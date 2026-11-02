@@ -12,6 +12,7 @@ import { openStore } from "./store.js";
 import { TradeNotes } from "./tradenotes.js";
 import { ChartView } from "./chart.js";
 import { DrawingLayer } from "./drawinglayer.js";
+import { ChartOverlay, cleanOverlay, KINDS as OVERLAY_KINDS, loadOverlay, MarkedZones, STORAGE_KEY as KEY_OVERLAY, zoneFromDrag } from "./overlay.js";
 import { cleanIndicators, STORAGE_KEY as KEY_INDICATORS } from "./indicators.js";
 import { LayerGroup } from "./layergroup.js";
 import {
@@ -457,8 +458,26 @@ async function boot() {
     return sized.error ? "" : `${formatLots(sized.units)} lots · risk ${formatMoney(sized.riskMoney)}`;
   }
 
+  // The backtester's overlay and the Mark zone tool (off unless switched on; see overlay.js).
+  const overlays = [];
+  const overlayShared = {
+    settings: cleanOverlay((() => { try { return JSON.parse(recall(KEY_OVERLAY, "null")); } catch { return null; } })()),
+    data: null,
+    marked: new MarkedZones(),
+    now: () => (clock.active ? m5.time[clock.position - 1] + manifest.bar_seconds : Infinity),
+    onMarked: (a, b) => {
+      const time = clock.active ? overlayShared.now() : chart.rightEdgeTime();
+      const unit = 10 ** manifest.digits;
+      overlayShared.marked.add(zoneFromDrag(manifest.symbol, Math.round(a * unit) / unit, Math.round(b * unit) / unit, time));
+      setHint(`Zone saved (${overlayShared.marked.zones.filter((z) => z.pair === manifest.symbol).length} on ${manifest.symbol}). Drag another, or press Mark zone to finish.`);
+      redrawOverlays();
+    },
+  };
+  function redrawOverlays() { for (const o of overlays) o.redraw(); }
+
   // One drawing layer per chart, all on the same drawings, acting as one (see layergroup.js).
   const addLayer = (paneChart) => {
+    overlays.push(new ChartOverlay(paneChart, overlayShared));
     const cb = layer.callbacks();
     const l = new DrawingLayer(paneChart, {
       store: drawings, pipPoints: manifest.pip_points, note: positionNote, editor: $("text-editor"),
@@ -727,6 +746,42 @@ async function boot() {
   }
   layoutButton.addEventListener("click", () => setLayout(!layoutTwo));
 
+  // ------------------------------------------------------------ backtester overlay
+  const overlayDialog = $("overlay-dialog");
+  $("overlay-kinds").innerHTML = OVERLAY_KINDS.map(([key, label]) =>
+    `<label class="check"><input type="checkbox" data-kind="${key}"> ${label}</label>`).join("");
+  function renderOverlayForm() {
+    const s = overlayShared.settings;
+    $("overlay-on").checked = s.on;
+    overlayDialog.querySelectorAll("[data-kind]").forEach((box) => { box.checked = s.kinds[box.dataset.kind]; });
+    $("overlay-open").classList.toggle("active", s.on);
+    const d = overlayShared.data;
+    $("overlay-status").textContent = d ? `${d.pair}: ${d.trades.length} trades, partial variant ${d.partial_variant}, made ${d.generated.slice(0, 10)}.`
+      : `No export for ${manifest.symbol} loaded. If switching on shows nothing, run: python -m backtester.export_overlay`;
+  }
+  async function applyOverlay() {
+    const s = overlayShared.settings;
+    s.on = $("overlay-on").checked;
+    overlayDialog.querySelectorAll("[data-kind]").forEach((box) => { s.kinds[box.dataset.kind] = box.checked; });
+    remember(KEY_OVERLAY, JSON.stringify(s));
+    if (s.on && !overlayShared.data) overlayShared.data = await loadOverlay(manifest.symbol); // read only when asked for
+    renderOverlayForm();
+    redrawOverlays();
+  }
+  overlayDialog.addEventListener("change", applyOverlay);
+  $("overlay-open").addEventListener("click", () => { renderOverlayForm(); overlayDialog.showModal(); });
+  $("overlay-close").addEventListener("click", () => overlayDialog.close());
+  $("overlay-undo").addEventListener("click", async () => { await overlayShared.marked.removeLast(); redrawOverlays(); });
+  $("mark-zone").addEventListener("click", () => {
+    const on = !overlays[0].marking;
+    for (const o of overlays) o.setMarking(on);
+    $("mark-zone").classList.toggle("active", on);
+    setHint(on ? "Mark zone: drag up or down over a price range. Press Mark zone again to finish." : null);
+  });
+  overlayShared.marked.load().then(redrawOverlays);
+  renderOverlayForm();
+  if (overlayShared.settings.on) applyOverlay();
+
   // ------------------------------------------------------------ indicators
   const indicatorsDialog = $("indicators-dialog");
   const indicatorsButton = $("indicators-open");
@@ -833,6 +888,7 @@ async function boot() {
     }
     if (exitArmed && reason !== "stop") { exitArmed = false; setHint(null); }
     for (const p of panes()) updatePane(p, reason);
+    redrawOverlays();
     renderReplayUi();
     refreshTrading();
   });
