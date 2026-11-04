@@ -8,6 +8,8 @@ export const LOGGERS = [
   { id: "nbb", label: "NBB (Market Maker + OTE)", file: "nbb_log.csv" },
   { id: "sweep", label: "Liquidity sweep (NY session)", file: "sweep_log.csv" },
 ];
+import { validateJump } from "./jump.js";
+
 // Which setups the replay's Next setup goes to (backtester/setups.py; the same list as forex_replay/strategy_folders.py).
 export const SETUPS = [
   { id: "none", label: "No setup jumping" },
@@ -40,7 +42,9 @@ export function cleanStrategy(name, data) {
   if (checklist.error) return checklist;
   const setups = data.setups === undefined ? "none" : data.setups;
   if (!SETUPS.some((s) => s.id === setups)) return { error: `Unknown setups "${setups}".` };
-  return { label, logger, checklist, setups };
+  const jump = validateJump(data.jump);
+  if (jump.error) return jump;
+  return { label, logger, checklist, setups, jump: jump.jump };
 }
 
 /**
@@ -54,7 +58,7 @@ export function strategyList(sessions, configs = {}, tradeCounts = {}) {
     const own = sessions.filter((s) => s.journal === name && !s.error);
     const config = configs[name] || {};
     return {
-      name, label: config.label || name, logger: config.logger || "none", checklist: config.checklist || [], setups: config.setups || "none",
+      name, label: config.label || name, logger: config.logger || "none", checklist: config.checklist || [], setups: config.setups || "none", jump: config.jump || null,
       sessions: own.length, latest: own[0] || null, trades: tradeCounts[name] || 0, workbooks: [],
     };
   });
