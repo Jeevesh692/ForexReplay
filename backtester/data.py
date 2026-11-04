@@ -74,6 +74,14 @@ def load_candles(pair: str, source: str = "fxcm") -> pd.DataFrame:
         if not path.exists():
             raise FileNotFoundError(f"{path.name}: run python -m backtester.download_data --pairs {pair}")
         raw = read_mt5_csv(path)
+    elif source == "combined":
+        # FXCM up to the first FundedNext candle, FundedNext from then on: about 2 years with the candles you replay last.
+        mine = load_candles(pair, "forexreplay")
+        try:
+            older = load_candles(pair, "fxcm")
+        except FileNotFoundError:
+            return mine
+        return pd.concat([older[older.index < mine.index[0]], mine])
     elif source == "forexreplay":
         paths = sorted(DATA_DIR.glob(f"{pair}_M1_*.csv.gz"))
         if not paths:

@@ -60,8 +60,15 @@ def manage(v: View, entry_i: int, entry: float, stop: float, target: float, exit
     risk = stop - entry
     fraction = cfg["partial_fraction"]
     variant = cfg["partial_variant"]
-    zones = list(zones) if variant != "a" else []
+    zones = list(zones) if variant in ("b", "c") else []
     sl = stop
+    # Variant r: close `fraction` at a fixed profit of partial_at_r (a limit there), unless that is past the target.
+    r_level = entry - cfg.get("partial_at_r", 1.0) * risk if variant == "r" else None
+    if r_level is not None and r_level <= target:
+        r_level = None
+    to_be = cfg.get("partial_move_to_be", True)  # after a partial, stop to breakeven (rule 7.1)
+    be_at = cfg.get("breakeven_at_r")  # [own option] stop to breakeven at this profit, with no partial
+    be_level = entry - be_at * risk if be_at is not None else None
     done = None  # (index, price) of the partial
     pending = False  # stall confirmed at the last close: partial at this candle's open
     against = sideways = 0
@@ -78,12 +85,23 @@ def manage(v: View, entry_i: int, entry: float, stop: float, target: float, exit
         o, h, l, c = v.o[i], v.h[i], v.l[i], v.c[i]
         # A gap through the stop fills at the open, worse than the stop.
         if i > entry_i and o >= sl:
-            return result(i, o, EXIT_BE if done else EXIT_SL)
+            return result(i, o, EXIT_BE if sl <= entry else EXIT_SL)
         if pending:  # 7.3: the stall was seen at the close, so the market order fills at this open
             done, pending = (i, o), False
-            sl = entry  # 7.1: half closed, stop to breakeven
+            if to_be:
+                sl = entry  # 7.1: half closed, stop to breakeven
         if h >= sl:  # the stop comes first, even if the target is in the same candle (2.11 rule 3)
-            return result(i, sl, EXIT_BE if done else EXIT_SL)
+            return result(i, sl, EXIT_BE if sl <= entry else EXIT_SL)
+        if r_level is not None and done is None and l <= r_level:
+            done = (i, r_level)
+            if to_be:
+                sl = entry
+                if h >= sl and (i > entry_i or h > entry):  # breakeven in the same candle: assume the worse order
+                    return result(i, sl, EXIT_BE)
+        if be_level is not None and sl > entry and l <= be_level:
+            sl = entry
+            if h >= sl and (i > entry_i or h > entry):
+                return result(i, sl, EXIT_BE)
         if done is None and zones:
             bottom, top = zones[0]
             if variant == "b" and l <= top:  # first touch: taken at the zone's near edge
@@ -135,10 +153,52 @@ class Run:
         self.sr = sr_map or SRMap(candles, cfg, self.info.round_grid_pips * self.info.pip)
         daily = daily_candles(candles)
         self.pd_mid = ((daily["high"] + daily["low"]) / 2).shift(1)
+        # Day type: how far the day travelled from open to close, as a share of its range. Near 1 a trend day,
+        # near 0 a sideways one. The same day's type is hindsight (for the breakdown only); yesterday's is known.
+        span = (daily["high"] - daily["low"]).replace(0, np.nan)
+        self.day_trend = ((daily["close"] - daily["open"]).abs() / span).fillna(0)
+        self.htf = {tf: self.structure(candles, tf) for tf in ("H1", "H4")}
         self.news = self.load_news()
         self.trades: list[dict] = []
         self.skipped: list[dict] = []
         self.detections: list[dict] = []
+
+    @staticmethod
+    def structure(candles: pd.DataFrame, tf: str) -> tuple[np.ndarray, np.ndarray]:
+        """Higher-timeframe structure: +1 up (higher high and higher low), -1 down (lower high and lower low),
+        0 neither. From fractal swings (2 candles each side), each usable only after its right side closed.
+        Returns (moment each state becomes known, state)."""
+        seconds = 3600 if tf == "H1" else 14400
+        grouped = candles.groupby(candles.index.floor(f"{seconds // 3600}h"))
+        htf = grouped.agg(high=("high", "max"), low=("low", "min"))
+        t = htf.index.values.astype("datetime64[s]").astype(np.int64)
+        highs, lows = swing_highs(htf["high"].values, 2, 2), swing_lows(htf["low"].values, 2, 2)
+        events = sorted([(i + 2, "h", float(htf["high"].values[i])) for i in highs] + [(i + 2, "l", float(htf["low"].values[i])) for i in lows])
+        known, state = [], []
+        last = {"h": [], "l": []}
+        for confirmed, kind, price in events:
+            last[kind] = (last[kind] + [price])[-2:]
+            h, l = last["h"], last["l"]
+            s = 0
+            if len(h) == 2 and len(l) == 2:
+                s = 1 if h[1] > h[0] and l[1] > l[0] else -1 if h[1] < h[0] and l[1] < l[0] else 0
+            known.append(int(t[confirmed]) + seconds if confirmed < len(t) else 2 ** 62)
+            state.append(s)
+        return np.array(known, dtype=np.int64), np.array(state)
+
+    def htf_state(self, utc_seconds: int, tf: str) -> int:
+        known, state = self.htf[tf]
+        k = int(np.searchsorted(known, utc_seconds, side="right")) - 1
+        return int(state[k]) if k >= 0 else 0
+
+    def day_type(self, moment: pd.Timestamp, days_back: int) -> str:
+        """trend / range / mixed for the trading day `days_back` before the one at `moment` (0: that day itself)."""
+        day = pd.Timestamp(server_dates(pd.DatetimeIndex([moment]))[0])
+        at = self.day_trend.index.searchsorted(day) - days_back
+        if at < 0 or at >= len(self.day_trend):
+            return ""
+        value = float(self.day_trend.iloc[at])
+        return "trend" if value >= self.cfg.get("trend_day_min", 0.6) else "range" if value <= self.cfg.get("range_day_max", 0.3) else "mixed"
 
     def load_news(self) -> np.ndarray | None:
         if not self.cfg["news_filter"]:
@@ -253,6 +313,14 @@ class Run:
                     why = f"stop {(stop - entry) / self.info.pip:.1f} pips over the limit {limit / self.info.pip:.1f}"
                 else:
                     stop = tightened
+            if why is None and cfg.get("min_sl_adr") is not None and stop - entry < cfg["min_sl_adr"] * adr10:
+                why = "stop under the minimum (playbook minStop)"
+            if why is None and cfg.get("htf_filter", "off") != "off":
+                state = self.htf_state(int(self.times[i]) + 300, cfg.get("htf_timeframe", "H1")) * (1 if side == "long" else -1)
+                if (cfg["htf_filter"] == "with_trend" and state != 1) or (cfg["htf_filter"] == "no_counter" and state == -1):
+                    why = "against the higher-timeframe structure"
+            if why is None and cfg.get("prev_day_filter", "off") != "off" and self.day_type(moment, 1) != cfg["prev_day_filter"]:
+                why = "yesterday was not a " + cfg["prev_day_filter"] + " day"
             if why:
                 self.skipped.append({"date": str(date), "pair": self.pair, "side": side, "time_utc": str(moment), "reason": why})
                 if cfg["after_skip"] == "dead":
@@ -294,11 +362,21 @@ class Run:
             "exit_utc": str(self.candles.index[out.exit_index]), "exit_price": s * out.exit_price, "exit_reason": out.reason,
             "r_gross": out.gross_r, "cost_r": cost / risk, "r_net": out.gross_r - cost / risk, "adr10": adr10,
             "dst_state": dst_state(moment), "parameter_set": cfg["parameter_set"],
+            "weekday": moment.tz_localize(None).day_name() if moment.tzinfo else (moment + pd.Timedelta(hours=5, minutes=30)).day_name(),
+            "day_type": self.day_type(moment, 0), "prev_day_type": self.day_type(moment, 1),
+            "htf_h1": self.htf_state(int(self.times[mss_i]) + 300, "H1") * (1 if side == "long" else -1),
+            "htf_h4": self.htf_state(int(self.times[mss_i]) + 300, "H4") * (1 if side == "long" else -1),
         }
 
-    def run(self) -> list[dict]:
+    def run(self, since: str | None = None, until: str | None = None) -> list[dict]:
+        """Trade the IST days from `since` to `until` (inclusive). Candles before `since` still serve ADR10,
+        swings and zones, as they would have live; nothing after a moment is used at that moment."""
         cfg = self.cfg
         dates = sorted({d for d in (self.candles.index + pd.Timedelta(hours=5, minutes=30)).normalize()})
+        if since:
+            dates = [d for d in dates if d >= pd.Timestamp(since)]
+        if until:
+            dates = [d for d in dates if d <= pd.Timestamp(until)]
         for date in dates:
             day = date.date()
             a0 = self.index_at(ist_time(date, cfg["asia_start_ist"]))  # 2.4: the Asian start never moves

@@ -19,7 +19,7 @@ sweep_max_adr: null          # Pmax, playbook: 0.30
 swing_left_bars: 2
 swing_right_bars: 0
 mss_mode: mine               # mine | playbook
-mss_on_extreme_candle: false # may the candle that printed H also be the MSS? See DECISIONS.md
+mss_on_extreme_candle: true  # Jeevesh, 4 Nov 2026: a candle that sweeps and closes below the swing IS an MSS
 mss_max_candles: 12          # playbook mode only
 displacement_body: 0.6       # playbook mode only
 displacement_m5_adr: 0.08    # playbook mode only
@@ -40,8 +40,11 @@ after_skip: continue         # continue: a new high and a new MSS may still give
 sl_tighten_to_resistance: false
 
 # 7. Partials
-partial_variant: c           # a: none | b: first zone touch | c: touch + stall
+partial_variant: c           # a: none | b: first zone touch | c: touch + stall | r: at a fixed profit
 partial_fraction: 0.5
+partial_at_r: 1.0            # variant r only
+partial_move_to_be: true     # after the partial, stop to breakeven (rule 7.1)
+breakeven_at_r: null         # [own option] stop to breakeven at this profit, without a partial
 partial_stall_candles: 2
 partial_sideways_candles: 4
 
@@ -54,6 +57,12 @@ first_side_only: false
 # 9. Open trades and filters
 time_exit_ist: "19:00"
 htf_bias_filter: false       # [OPTION] only sell below, buy above, the previous day's midpoint
+htf_filter: "off"            # [OPTION] off | with_trend (trade only with H1/H4 structure) | no_counter (never against it)
+htf_timeframe: H1            # H1 | H4
+prev_day_filter: "off"       # [OPTION] off | trend | range | mixed: trade only after that kind of day
+trend_day_min: 0.6           # a day whose open-to-close is at least this share of its range is a trend day
+range_day_max: 0.3           # at most this share: a range (sideways) day
+min_sl_adr: null             # [OPTION] playbook minStop: skip stops under this x ADR10 (0.08)
 asia_width_max_adr: null     # [OPTION] playbook: 0.40
 skip_weekdays: []            # [OPTION] 0 = Monday
 news_filter: false           # [OPTION] needs a calendar file: news_file

@@ -280,3 +280,52 @@ def test_stats_confidence_interval():
     half = 1.96 * np.std([1, -1, 1, -1], ddof=1) / 2
     assert s["ci95_high"] == pytest.approx(half)
     assert s["partial_rate"] == 0.25
+
+
+# ---------------------------------------------------------------- tuning options (4 Nov 2026)
+def test_partial_at_a_fixed_r_then_breakeven():
+    out = manage(view((100, 100, 94, 95), (95, 100.5, 94, 99)), 0, 100, 110, 80, 2, [], {**M, "partial_variant": "r", "partial_at_r": 0.5})
+    assert out.partial_taken and out.partial_price == 95  # 0.5R on a 10-point stop
+    assert (out.reason, out.gross_r) == (EXIT_BE, pytest.approx(0.25))
+
+
+def test_partial_at_r_without_breakeven_keeps_the_stop():
+    cfg_r = {**M, "partial_variant": "r", "partial_at_r": 1.0, "partial_move_to_be": False}
+    out = manage(view((100, 100, 89, 90), (90, 111, 89, 110)), 0, 100, 110, 80, 2, [], cfg_r)
+    assert out.partial_taken and out.reason == EXIT_SL
+    assert out.gross_r == pytest.approx(0.5 * 1 + 0.5 * -1)
+
+
+def test_partial_at_or_past_the_target_is_just_the_target():
+    out = manage(view((100, 100, 79, 80)), 0, 100, 110, 80, 1, [], {**M, "partial_variant": "r", "partial_at_r": 2.0})
+    assert not out.partial_taken and out.reason == EXIT_TP
+
+
+def test_breakeven_at_r_without_a_partial():
+    out = manage(view((100, 100, 94, 95), (95, 101, 94, 100)), 0, 100, 110, 80, 2, [], {**M, "breakeven_at_r": 0.5})
+    assert not out.partial_taken and (out.reason, out.gross_r) == (EXIT_BE, 0)
+
+
+def test_the_sweep_candle_can_be_the_mss_when_allowed():
+    session = {**SWING, "11:30": (1.1001, 1.1016, 1.0994, 1.0995), "11:35": (1.0996, 1.0997, 1.0990, 1.0992)}
+    _, allowed = run(session, cfg(mss_on_extreme_candle=True))
+    _, refused = run(session, cfg(mss_on_extreme_candle=False))
+    assert [t["signal_utc"] for t in allowed if t["direction"] == "short"] == [str(ist_time(DAY, "11:30"))]
+    assert not [t for t in refused if t["direction"] == "short" and t["signal_utc"] == str(ist_time(DAY, "11:30"))]
+
+
+def test_higher_timeframe_structure_uses_only_confirmed_swings():
+    # H1 candles: two rising swing lows and highs, then the state is "up"; it must not be known before confirmation
+    hours = pd.date_range("2026-01-05 00:00", periods=14, freq="1h")
+    highs = [5, 6, 9, 6, 5, 6, 7, 11, 7, 6, 7, 8, 9, 10]
+    lows = [3, 2, 1, 2, 3, 4, 5, 6, 5, 3, 4, 5, 6, 7]
+    rows = []
+    for t, h, l in zip(hours, highs, lows):
+        for m in range(0, 60, 5):
+            rows.append((t + pd.Timedelta(minutes=m), (h + l) / 2, h, l, (h + l) / 2))
+    frame = pd.DataFrame(rows, columns=["utc", "open", "high", "low", "close"]).set_index("utc")
+    known, state = Run.structure(frame, "H1")
+    # swing highs at 2 (9) and 7 (11): higher. Swing lows at 2 (1) and 9 (3): higher. The last needs hours 10, 11 closed.
+    up_from = int(pd.Timestamp("2026-01-05 12:00").timestamp())
+    assert state[-1] == 1 and known[-1] == up_from
+    assert all(s != 1 for k, s in zip(known, state) if k < up_from)
