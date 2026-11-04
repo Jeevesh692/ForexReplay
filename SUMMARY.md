@@ -94,3 +94,21 @@ Other first readings, none of them tuned on:
 5. After a skipped wide stop, would you take a later setup on the same side the same day?
 
 All judgement calls are in `DECISIONS.md`.
+
+## Setup-to-setup replay (added 4 Nov 2026)
+
+1. **Find the setups.** Run this once, and again after new data:
+
+   ```bash
+   python -m backtester.setups
+   ```
+
+2. **Choose a strategy's setups.** In **Strategies**, each strategy has a Setups menu in its Log column: Asia Sweep or one of the 8 playbook strategies. New strategies get it in the add form.
+3. **Replay.** Start a replay of that strategy and it goes straight to the first setup and pauses. Zoom out, trade it, and play on. When the trade has closed and nothing is open or waiting, it moves to the next setup by itself after a moment. **Skip** jumps without trading.
+4. **Excel.** Every save rewrites `strategies/<name>/<name>_log.xlsx`, with two sheets:
+   - **Summary:** trades, wins, losses, breakevens, win rate, R, profit factor, drawdown, streaks, dollars.
+   - **Trades:** one row per trade, with times in IST.
+
+   Your existing strategies get theirs at their next save.
+
+Setups are "where it starts to form", not full entry rules. The definitions are in `backtester/setups.py`. Post-news has no calendar yet: it finds days with a 15-minute 08:30 New York move of at least 0.25 × ADR10, so check the calendar for each one. The Chart Fanatics four need their rules.

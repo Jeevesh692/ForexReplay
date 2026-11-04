@@ -43,9 +43,26 @@ export function zoneFromDrag(pair, startPrice, endPrice, time) {
   return { pair, top: Math.max(startPrice, endPrice), bottom: Math.min(startPrice, endPrice), time, date: new Date(time * 1000).toISOString().slice(0, 10) };
 }
 
-/** The first setup worth jumping to: its lead-in must still be ahead of the clock. Null when none is left. */
+/** The first setup worth jumping to: the moment it is known, less the lead-in, must still be ahead of the clock. */
 export function nextSetup(setups, now, leadSeconds) {
-  return (setups || []).find((s) => s.t - leadSeconds > now) || null;
+  return (setups || []).find((s) => (s.r ?? s.t) - leadSeconds > now) || null;
+}
+
+/** A pair's setups for every strategy (backtester/setups.py). Null when they have not been made. */
+export async function loadSetups(pair) {
+  try {
+    const response = await fetch(`data/setups/${pair}.json`);
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Should the replay move on by itself? Yes once a trade closed since the last jump and nothing is open or waiting. */
+export function readyForNext(trades, closedAtJump) {
+  const live = trades.filter((t) => t.status === "OPEN" || t.status === "PENDING").length;
+  const closed = trades.filter((t) => t.status === "CLOSED").length;
+  return live === 0 && closed > closedAtJump;
 }
 
 /** Marked zones: through the app's server into backtester/marked_zones.json, and kept in the browser too. */

@@ -141,6 +141,11 @@ def run_logger(data: dict, folder: Path, root: Path) -> dict:
             out["checklist"] = checklist.write_log(data, folder, questions, m5)
         except Exception as err:  # noqa: BLE001
             errors.append(f"checklist not written: {err}")
+    try:  # the strategy's own Excel workbook, from its journal (forex_replay/workbook.py)
+        from .workbook import write_workbook
+        out["workbook"] = write_workbook(folder, config["label"])
+    except Exception as err:  # noqa: BLE001 (a workbook Excel holds open must not lose the save)
+        errors.append(f"workbook not written: {err}")
     if errors:
         out["logError"] = "; ".join(errors)
     return out

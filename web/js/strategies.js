@@ -8,6 +8,19 @@ export const LOGGERS = [
   { id: "nbb", label: "NBB (Market Maker + OTE)", file: "nbb_log.csv" },
   { id: "sweep", label: "Liquidity sweep (NY session)", file: "sweep_log.csv" },
 ];
+// Which setups the replay's Next setup goes to (backtester/setups.py; the same list as forex_replay/strategy_folders.py).
+export const SETUPS = [
+  { id: "none", label: "No setup jumping" },
+  { id: "asia_sweep", label: "Asia Sweep (your rules)" },
+  { id: "judas", label: "1. London Judas Sweep" },
+  { id: "turtle_soup", label: "2. PDH/PDL Turtle Soup" },
+  { id: "fib_pullback", label: "3. Fibonacci 62-79% pullback" },
+  { id: "ny_orb", label: "4. NY opening range breakout" },
+  { id: "post_news", label: "5. Post-news pullback" },
+  { id: "post_fix", label: "6. Post-fix dollar reversal" },
+  { id: "round_number", label: "7. Round-number cascade" },
+  { id: "smt", label: "8. EUR/GBP SMT divergence" },
+];
 export const MAX_LABEL = 60;
 const NAME = /^[A-Za-z0-9_-]{1,48}$/;
 
@@ -25,7 +38,9 @@ export function cleanStrategy(name, data) {
   if (!LOGGERS.some((l) => l.id === logger)) return { error: `Unknown log "${logger}".` };
   const checklist = cleanChecklist(data.checklist);
   if (checklist.error) return checklist;
-  return { label, logger, checklist };
+  const setups = data.setups === undefined ? "none" : data.setups;
+  if (!SETUPS.some((s) => s.id === setups)) return { error: `Unknown setups "${setups}".` };
+  return { label, logger, checklist, setups };
 }
 
 /**
@@ -39,7 +54,7 @@ export function strategyList(sessions, configs = {}, tradeCounts = {}) {
     const own = sessions.filter((s) => s.journal === name && !s.error);
     const config = configs[name] || {};
     return {
-      name, label: config.label || name, logger: config.logger || "none", checklist: config.checklist || [],
+      name, label: config.label || name, logger: config.logger || "none", checklist: config.checklist || [], setups: config.setups || "none",
       sessions: own.length, latest: own[0] || null, trades: tradeCounts[name] || 0, workbooks: [],
     };
   });

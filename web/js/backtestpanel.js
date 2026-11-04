@@ -9,7 +9,7 @@
 
 import { formatSignedMoney } from "./account.js";
 import { newId, snapshot, validName } from "./backtest.js";
-import { cleanChecklist, KINDS, LOGGERS, MAX_QUESTIONS, slug } from "./strategies.js";
+import { cleanChecklist, KINDS, LOGGERS, SETUPS, MAX_QUESTIONS, slug } from "./strategies.js";
 import { formatDateTime } from "./time.js";
 
 export const DEFAULT_JOURNAL = "manual_backtests";
@@ -54,6 +54,8 @@ export class Backtests {
 
     this.el = (id) => dialog.querySelector(`#${id}`);
     this.el("strategy-logger").innerHTML = LOGGERS.map((l) => `<option value="${l.id}">${escapeHtml(l.label)}</option>`).join("");
+    this.el("strategy-setups").innerHTML = SETUPS.map((l) => `<option value="${l.id}">${escapeHtml(l.label)}</option>`).join("");
+    this.el("strategy-rows").addEventListener("change", (event) => this.changeSetups(event));
     this.el("strategy-new").addEventListener("submit", (event) => { event.preventDefault(); this.create(); });
     this.el("strategy-rows").addEventListener("click", (event) => this.handleStrategyClick(event));
     this.el("checklist-add").addEventListener("click", () => {
@@ -109,7 +111,27 @@ export class Backtests {
 
   remember(list) {
     this.labels = Object.fromEntries(list.map((s) => [s.name, s.label]));
-    this.configs = Object.fromEntries(list.map((s) => [s.name, { label: s.label, logger: s.logger, checklist: s.checklist || [] }]));
+    this.configs = Object.fromEntries(list.map((s) => [s.name, { label: s.label, logger: s.logger, checklist: s.checklist || [], setups: s.setups || "none" }]));
+  }
+
+  /** Which setups the strategy jumps to ("none" if it does not). */
+  setupsOf(name) {
+    return (this.configs[name] || {}).setups || "none";
+  }
+
+  async changeSetups(event) {
+    const select = event.target.closest("select[data-strategy-setups]");
+    if (!select) return;
+    const name = select.dataset.strategySetups;
+    const config = this.configs[name] || { label: this.label(name), logger: "none" };
+    try {
+      await this.store.putStrategy(name, { label: config.label, logger: config.logger, checklist: config.checklist || [], setups: select.value });
+    } catch (err) {
+      this.say(`Could not change the setups: ${err.message}`, "bad");
+      return;
+    }
+    await this.refresh();
+    this.say(select.value === "none" ? "Next setup is off for this strategy." : "During a replay of this strategy, Next setup now goes to these setups.", "ok");
   }
 
   /** A strategy's checklist questions (none if it has no checklist). */
@@ -158,7 +180,7 @@ export class Backtests {
     if (clean.error) { this.say(clean.error, "bad"); return; }
     const config = this.configs[name] || { label: this.label(name), logger: "none" };
     try {
-      await this.store.putStrategy(name, { label: config.label, logger: config.logger, checklist: clean });
+      await this.store.putStrategy(name, { label: config.label, logger: config.logger, checklist: clean, setups: config.setups || "none" });
     } catch (err) {
       this.say(`Could not save the checklist: ${err.message}`, "bad");
       return;
@@ -335,7 +357,8 @@ export class Backtests {
     const books = (s.workbooks || []).map((w) => `<div class="file">&#128196; ${escapeHtml(w)}</div>`).join("");
     return `<tr class="${s.name === this.selected ? "selected" : ""}" data-select="${name}" title="Click to list this strategy's sessions">
       <td><b>${escapeHtml(s.label)}</b>${onScreen ? ' <span class="tag">on screen</span>' : ""}<div class="file">strategies/${name}/</div>${books}</td>
-      <td>${s.logger === "none" ? '<span class="muted">none</span>' : `${escapeHtml(logger.label)}<div class="file">${escapeHtml(logger.file)}</div>`}</td>
+      <td>${s.logger === "none" ? '<span class="muted">none</span>' : `${escapeHtml(logger.label)}<div class="file">${escapeHtml(logger.file)}</div>`}
+        <div><select data-strategy-setups="${name}" aria-label="Setups for Next setup" title="Which setups Next setup goes to during a replay">${SETUPS.map((o) => `<option value="${o.id}"${o.id === (s.setups || "none") ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select></div></td>
       <td class="num">${s.sessions}</td>
       <td class="num">${s.trades}</td>
       <td class="nowrap">${s.latest ? formatDateTime(s.latest.furthestTime) : '<span class="muted">not started</span>'}</td>
@@ -353,7 +376,7 @@ export class Backtests {
     if (!name) { this.say("Give the strategy a name with at least one letter or digit.", "bad"); return; }
     if (this.labels[name] !== undefined) { this.say(`There is already a strategy in strategies/${name}/.`, "bad"); return; }
     try {
-      await this.store.putStrategy(name, { label, logger: this.el("strategy-logger").value });
+      await this.store.putStrategy(name, { label, logger: this.el("strategy-logger").value, setups: this.el("strategy-setups").value });
     } catch (err) {
       this.say(`Could not add it: ${err.message}`, "bad");
       return;
@@ -380,6 +403,7 @@ export class Backtests {
       this.openChecklist(button.dataset.strategyChecklist);
       return;
     }
+    if (event.target.closest("select")) return; // choosing setups is not choosing the row
     const row = event.target.closest("tr[data-select]");
     if (row && row.dataset.select !== this.selected) {
       this.selected = row.dataset.select;

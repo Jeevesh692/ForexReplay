@@ -26,6 +26,8 @@ from .backtests import NAME, BacktestError, _lock, check_name, list_backtests
 from .config import JOURNALS_DIR
 
 LOGGERS = ("none", "nbb", "sweep")
+# Which strategy's setups the replay's Next setup goes to (backtester/setups.py writes them). "none": no jumping.
+SETUPS = ("none", "asia_sweep", "judas", "turtle_soup", "fib_pullback", "ny_orb", "post_news", "post_fix", "round_number", "smt")
 CONFIG = "strategy.json"
 MAX_LABEL = 60
 KINDS = ("yesno", "choice", "number")
@@ -77,7 +79,7 @@ def clean_checklist(raw) -> list[dict]:
 
 def read_config(name: str, root: Path = JOURNALS_DIR) -> dict:
     """The strategy's label, logger and checklist; defaults when strategy.json is missing or damaged."""
-    config = {"label": name, "logger": "none", "checklist": []}
+    config = {"label": name, "logger": "none", "checklist": [], "setups": "none"}
     path = root / check_name(name, "A strategy name") / CONFIG
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -88,6 +90,8 @@ def read_config(name: str, root: Path = JOURNALS_DIR) -> dict:
             config["label"] = data["label"].strip()[:MAX_LABEL]
         if data.get("logger") in LOGGERS:
             config["logger"] = data["logger"]
+        if data.get("setups") in SETUPS:
+            config["setups"] = data["setups"]
         try:
             config["checklist"] = clean_checklist(data.get("checklist"))
         except BacktestError:
@@ -136,7 +140,10 @@ def save_strategy(name: str, data: dict, root: Path = JOURNALS_DIR) -> dict:
     if logger not in LOGGERS:
         raise BacktestError(f"Unknown log {logger!r}; choose one of {', '.join(LOGGERS)}.")
     checklist = clean_checklist(data["checklist"]) if "checklist" in data else read_config(name, root)["checklist"]
-    config = {"label": label.strip(), "logger": logger, "checklist": checklist}
+    setups = data.get("setups", read_config(name, root)["setups"])  # a request without it keeps the one there
+    if setups not in SETUPS:
+        raise BacktestError(f"Unknown setups {setups!r}; choose one of {', '.join(SETUPS)}.")
+    config = {"label": label.strip(), "logger": logger, "checklist": checklist, "setups": setups}
     folder = root / name
     with _lock:
         folder.mkdir(parents=True, exist_ok=True)

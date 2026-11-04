@@ -12,7 +12,7 @@ import { openStore } from "./store.js";
 import { TradeNotes } from "./tradenotes.js";
 import { ChartView } from "./chart.js";
 import { DrawingLayer } from "./drawinglayer.js";
-import { ChartOverlay, cleanOverlay, KINDS as OVERLAY_KINDS, loadOverlay, MarkedZones, nextSetup, STORAGE_KEY as KEY_OVERLAY, zoneFromDrag } from "./overlay.js";
+import { ChartOverlay, cleanOverlay, KINDS as OVERLAY_KINDS, loadOverlay, loadSetups, MarkedZones, nextSetup, readyForNext, STORAGE_KEY as KEY_OVERLAY, zoneFromDrag } from "./overlay.js";
 import { cleanIndicators, STORAGE_KEY as KEY_INDICATORS } from "./indicators.js";
 import { LayerGroup } from "./layergroup.js";
 import {
@@ -333,6 +333,7 @@ async function boot() {
     drawTrades();
     if (clock.active && backtests) backtests.changed(); // saved shortly after (see backtestpanel.js)
     autoScreenshots();
+    autoNextSetup();
   }
 
   // ------------------------------------------------------------ journal: notes, tags, screenshots
@@ -780,35 +781,57 @@ async function boot() {
   });
   overlayShared.marked.load().then(redrawOverlays);
 
-  // Next setup: forward through the replay to shortly before a setup starts forming, then decide on it.
-  // Only ever forward, one reveal like any other, so no candle past the stopping point is shown.
+  // Next setup: forward through the replay to where the strategy's next setup appears, then you trade it.
+  // The strategy's setups come from its Setups choice (Strategies dialog) and backtester/setups.py.
+  // Only ever forward, one reveal like any other: nothing after the moment the setup is known is shown.
   let setupAtHand = null;
+  let pairSetups;
+  let closedAtJump = 0;
+  let autoTimer = null;
   const showDecision = (on) => { $("setup-take").hidden = !on; $("setup-skip").hidden = !on; };
-  $("next-setup").addEventListener("click", async () => {
-    if (!clock.active) { setHint("Next setup works during a replay. Start one first."); return; }
-    overlayShared.data = overlayShared.data || await loadOverlay(manifest.symbol);
-    if (!overlayShared.data) { setHint("No setups yet. Run: python -m backtester.export_overlay"); return; }
+  const setupKind = () => (backtests ? backtests.setupsOf(backtests.journal) : "none");
+  async function goToNextSetup(quiet = false) {
+    if (!clock.active) { if (!quiet) setHint("Next setup works during a replay. Start one first."); return; }
+    const kind = setupKind();
+    if (kind === "none") { if (!quiet) setHint("This strategy has no setups chosen. Pick them in Strategies (the Log column)."); return; }
+    if (pairSetups === undefined) pairSetups = await loadSetups(manifest.symbol);
+    const list = pairSetups && pairSetups.setups[kind];
+    if (!list) { setHint(pairSetups ? `No ${kind} setups for ${manifest.symbol}: the playbook does not trade it here.` : "No setups yet. Run: python -m backtester.setups"); return; }
     const lead = Math.max(0, Number($("setup-lead").value) || 0) * 300;
-    const found = nextSetup(overlayShared.data.setups, overlayShared.now(), lead);
+    const found = nextSetup(list, overlayShared.now(), lead);
     if (!found) { setHint("No more setups in this data."); return; }
+    clock.pause();
     let position = clock.position;
-    while (position < m5.length && m5.time[position] + manifest.bar_seconds <= found.t - lead) position++;
+    while (position < m5.length && m5.time[position] + manifest.bar_seconds <= found.r - lead) position++;
     clock.advance(position - clock.position);
     setupAtHand = found;
+    closedAtJump = trading.broker.trades.filter((t) => t.status === Status.CLOSED).length;
     showDecision(true);
-    setHint("Replay forward as normal, then press Take or Skip.");
-  });
-  const decide = async (decision) => {
-    const entry = { pair: manifest.symbol, setup_time: setupAtHand.t, decision, at: overlayShared.now() };
+    setHint(`Setup: ${found.why}${found.s && found.s !== "either" ? ` (${found.s})` : ""}. Zoom out, trade it or press Skip, then play on.`);
+  }
+  $("next-setup").addEventListener("click", () => goToNextSetup());
+  /** After a trade closes (and nothing is open or waiting), move on to the next setup by itself. */
+  function autoNextSetup() {
+    if (!clock.active || resuming || !$("setup-auto").checked || setupKind() === "none" || autoTimer) return;
+    if (!readyForNext(trading.broker.trades, closedAtJump)) return;
+    autoTimer = setTimeout(() => { // a moment for the exit picture and the save
+      autoTimer = null;
+      if (setupAtHand) decide("take", true);
+      goToNextSetup(true);
+    }, 1500);
+  }
+  const decide = async (decision, quiet = false) => {
+    if (!setupAtHand) return;
+    const entry = { pair: manifest.symbol, strategy: setupKind(), setup_time: setupAtHand.t, decision, at: overlayShared.now() };
     setupAtHand = null;
     showDecision(false);
-    setHint(`Logged: ${decision}.`);
+    if (!quiet) setHint(`Logged: ${decision}.`);
     try {
       await fetch("/api/setup-decisions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry) });
     } catch { /* the website has no server: the decision is not kept */ }
   };
   $("setup-take").addEventListener("click", () => decide("take"));
-  $("setup-skip").addEventListener("click", () => decide("skip"));
+  $("setup-skip").addEventListener("click", async () => { await decide("skip"); goToNextSetup(); });
   renderOverlayForm();
   if (overlayShared.settings.on) applyOverlay();
 
@@ -905,6 +928,7 @@ async function boot() {
   }
 
   clock.onChange((_, reason) => {
+    if (reason === "start" && !resuming && setupKind() !== "none") setTimeout(() => goToNextSetup(true), 0); // straight to the first setup
     if (reason === "start" && !resuming) { // a new replay is a new run: no trades carried over
       trading.reset();
       shotsTaken.clear();
