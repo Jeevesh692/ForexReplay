@@ -184,7 +184,8 @@ export function rebuild(saved, { m5, pipPoints, pointValue, barSeconds = null })
   const furthest = indexOf(saved.furthestTime, "last candle reached");
 
   const clock = new StepClock(m5.length, start + 1);
-  const trading = new Trading({ m5, clock, pipPoints, pointValue, settings: saved.settings, challenge: saved.challenge || null });
+  const trading = new Trading({ m5, clock, pipPoints, pointValue, settings: saved.settings, challenge: saved.challenge || null,
+    barSeconds: barSeconds ?? saved.barSeconds ?? 60 });
   const problems = [];
   saved.actions.forEach((action, n) => {
     const at = indexOfTime(m5, action.at);

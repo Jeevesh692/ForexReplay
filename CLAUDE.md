@@ -40,7 +40,7 @@ python -m forex_replay nbb <strategy>  # rebuild a strategy's NBB log from every
 python -m forex_replay sweep <strategy>  # the same for the liquidity-sweep log
 ```
 
-Expected today: 115 Python tests, 188 JavaScript tests, all passing.
+Expected today: 190 Python tests, 249 JavaScript tests, all passing.
 
 ## Rules that must not be broken
 
@@ -72,7 +72,7 @@ Expected today: 115 Python tests, 188 JavaScript tests, all passing.
 | Setup finder | `web/js/setups.js` (RSI + Bollinger reversal setups on closed H4 candles, decision 0030); the card, N jump and pause in `web/js/main.js` |
 | Two charts | `web/js/layergroup.js` (both charts' drawing layers as one); panes in `web/js/main.js` |
 | Sessions | `web/js/sessions.js`, `web/js/sessionsettings.js` |
-| Trading | `web/js/broker.js` (engine), `web/js/trading.js` (clock to engine), `web/js/account.js` (money), `web/js/challenge.js` (prop-firm rules), `web/js/adrplan.js` + `web/js/adrpanel.js` (ADR plan: thresholds as multiples of ADR10), `web/js/tradingpanel.js` (panel) |
+| Trading | `web/js/broker.js` (engine; thin-liquidity slip and depth per candle, decision 0043), `web/js/liquidity.js` (slip and depth from tick volume), `web/js/trading.js` (clock to engine), `web/js/account.js` (money), `web/js/challenge.js` (prop-firm rules), `web/js/adrplan.js` + `web/js/adrpanel.js` (ADR plan: thresholds as multiples of ADR10), `web/js/tradingpanel.js` (panel) |
 | Drawings | `web/js/drawings.js` (model, geometry), `web/js/drawinglayer.js` (paint, mouse, magnet, text box) |
 | Shortcuts | `web/js/shortcuts.js` (one table for keys and the help list) |
 | Journal | `web/js/tradenotes.js` (notes, tags), `web/js/journalpanel.js` (the box), `web/js/screenshots.js` (pictures), `forex_replay/journal.py` (CSV) |

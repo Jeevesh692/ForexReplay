@@ -258,7 +258,7 @@ async function boot() {
   const UP = "#26a69a", DOWN = "#ef5350", PENDING = "#ffb74d", ENTRY = "#d1d4dc";
   const trading = new Trading({
     m5, clock, pipPoints: manifest.pip_points, pointValue: pointValueFor(manifest.symbol, manifest.digits, manifest.contract_size),
-    settings: loadSettings(), challenge: loadChallengeRules(), onChange: () => refreshTrading(),
+    settings: loadSettings(), challenge: loadChallengeRules(), barSeconds: manifest.bar_seconds, onChange: () => refreshTrading(),
   });
   const formatR = (r) => `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`;
 

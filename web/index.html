@@ -367,8 +367,17 @@
         <span title="The broker's recorded spread for each candle is used when it is wider than this">Minimum spread (pips)</span>
         <input id="order-spread" type="number" min="0" step="0.1">
       </label>
+      <h4 class="cost-head">Thin liquidity</h4>
+      <label class="check small" title="Fills get worse on candles with less tick volume than usual for that time of day (the last 20 days)">
+        <input type="checkbox" id="set-thin"> Realistic fills on quiet candles</label>
+      <label class="field inline"><span title="Market and stop entries and stop-loss exits fill this much worse at normal volume; times the thinness on a quiet candle">Slippage at normal volume (pips)</span>
+        <input id="set-thin-slip" type="number" min="0" step="0.1"></label>
+      <label class="field inline"><span title="Limit entries and take profits fill only when the price trades this far through them; times the thinness on a quiet candle">Trade-through for limits (pips)</span>
+        <input id="set-thin-depth" type="number" min="0" step="0.1"></label>
+      <label class="field inline"><span title="A candle with a fifth of the usual volume counts as 5x thin; this caps it">Thinnest counted (x)</span>
+        <input id="set-thin-cap" type="number" min="1" max="20" step="1"></label>
       <h4 class="cost-head">Position tool (Long / Short drawings)</h4>
-      <label class="field inline"><span title="Added to each round trip in the costs; replay fills stay exact">Slippage (pips)</span>
+      <label class="field inline"><span title="Added to each round trip in the costs; replay fills follow the thin-liquidity settings above">Slippage (pips)</span>
         <input id="cost-slippage" type="number" min="0" step="0.1"></label>
       <label class="field inline"><span>Target at least</span>
         <select id="cost-model"><option value="A">Model A</option><option value="B">Model B</option><option value="none">no minimum</option></select></label>

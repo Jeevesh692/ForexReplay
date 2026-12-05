@@ -18,15 +18,17 @@
 import { Account, DEFAULT_SETTINGS } from "./account.js";
 import { Broker, InvalidOrder, OrderType, Side, Status } from "./broker.js";
 import { Challenge, CHALLENGE_EXIT, Outcome } from "./challenge.js";
+import { Liquidity } from "./liquidity.js";
 
 export class Trading {
   /**
-   * @param {object} options { m5: Candles, clock: ReplayClock, pipPoints, pointValue, settings, challenge, onChange() }
+   * @param {object} options { m5: Candles, clock: ReplayClock, pipPoints, pointValue, settings, challenge, barSeconds, onChange() }
    *   pointValue: dollars per point per lot. settings: account settings (see account.js).
    *   challenge: challenge rules (see challenge.js) for the runs this starts, or null.
    */
-  constructor({ m5, clock, pipPoints = 10, pointValue = 1, settings = DEFAULT_SETTINGS, challenge = null, onChange = () => {} }) {
+  constructor({ m5, clock, pipPoints = 10, pointValue = 1, settings = DEFAULT_SETTINGS, challenge = null, barSeconds = 60, onChange = () => {} }) {
     this.m5 = m5;
+    this.liquidity = new Liquidity(m5, pipPoints, barSeconds); // thin-liquidity fills, when the account has them on
     this.clock = clock;
     this.pipPoints = pipPoints;
     this.account = new Account(settings, pointValue);
@@ -130,7 +132,8 @@ export class Trading {
     const m = this.m5;
     for (let i = from; i < to; i++) {
       if (this.challenge) this.challenge.beginCandle(m.time[i], this.balance);
-      this.broker.processCandle(i, m.open[i], m.high[i], m.low[i], m.spread[i]);
+      const [slip, depth] = this.liquidity.at(i, this.account.settings);
+      this.broker.processCandle(i, m.open[i], m.high[i], m.low[i], m.spread[i], slip, depth);
       if (this.challenge && this.challenge.running) this.checkChallenge(i, true);
     }
     this.onChange();

@@ -24,6 +24,17 @@ Fill rules (all decided on closed candles, so nothing can see the future):
   losing side of the current price and its target on the winning side.
 * Part of an open trade can be closed at the current price. The result in R is
   then the size-weighted average of every part.
+
+Thin liquidity (decision 0043). Each candle can come with two numbers, both 0 by
+default (then nothing above changes):
+
+* `slip` (price units): orders that take the price you are given fill that much
+  worse: market and stop entries, and stop-loss exits. Never beyond the candle's
+  own high or low, since no price outside it traded.
+* `depth` (price units): orders that wait for a price fill only when the market
+  trades THROUGH it by that much: limit entries and take-profit exits. A touch
+  is not enough when there is little volume at the level. They still fill at
+  their own price (or at the open, after a gap).
 """
 
 from __future__ import annotations
@@ -327,21 +338,24 @@ class Broker:
         trade.take_profit = take_profit
 
     # ----- candle processing ---------------------------------------------
-    def process_candle(self, time: pd.Timestamp, o: float, h: float, l: float) -> list[Trade]:
-        """Resolve fills and exits for one new candle. Returns trades closed on it."""
+    def process_candle(self, time: pd.Timestamp, o: float, h: float, l: float,
+                       slip: float = 0.0, depth: float = 0.0) -> list[Trade]:
+        """Resolve fills and exits for one new candle. Returns trades closed on it.
+        `slip` and `depth` describe how thin the market was on this candle (see the module notes)."""
         closed: list[Trade] = []
         for trade in self.trades:
             if trade.status is Status.PENDING:
-                if not self._try_fill(trade, time, o, h, l):
+                if not self._try_fill(trade, time, o, h, l, slip, depth):
                     continue
                 whole_candle = trade.order_type is OrderType.MARKET
                 if whole_candle:
                     self._track_excursion(trade, h, l)
-                if self._check_exit(trade, time, o, h, l, allow_tp=whole_candle, fill_candle=not whole_candle):
+                if self._check_exit(trade, time, o, h, l, allow_tp=whole_candle, fill_candle=not whole_candle,
+                                    slip=slip, depth=depth):
                     closed.append(trade)
             elif trade.status is Status.OPEN:
                 self._track_excursion(trade, h, l)
-                if self._check_exit(trade, time, o, h, l, allow_tp=True, fill_candle=False):
+                if self._check_exit(trade, time, o, h, l, allow_tp=True, fill_candle=False, slip=slip, depth=depth):
                     closed.append(trade)
         return closed
 
@@ -366,32 +380,38 @@ class Broker:
         if side is Side.SELL and not (take_profit < entry < stop_loss):
             raise InvalidOrder("A sell needs the stop loss above the entry and the take profit below it.")
 
-    def _try_fill(self, trade: Trade, time, o: float, h: float, l: float) -> bool:
+    def _try_fill(self, trade: Trade, time, o: float, h: float, l: float,
+                  slip: float = 0.0, depth: float = 0.0) -> bool:
         s = self.spread
         if trade.side is Side.BUY:  # buys fill at the ask
             o, h, l = o + s, h + s, l + s
         price = trade.order_price
-        fill: Optional[float] = None
+        base: Optional[float] = None  # the fill before slippage
         trade.tags.pop("filled_at_open", None)
+        buy = trade.side is Side.BUY
+        taker = trade.order_type is not OrderType.LIMIT  # market and stop orders take the price; they slip
 
         if trade.order_type is OrderType.MARKET:
-            fill = o
-        elif trade.side is Side.BUY and trade.order_type is OrderType.LIMIT and l <= price:
-            fill = min(price, o)
-        elif trade.side is Side.BUY and trade.order_type is OrderType.STOP and h >= price:
-            fill = max(price, o)
-        elif trade.side is Side.SELL and trade.order_type is OrderType.LIMIT and h >= price:
-            fill = max(price, o)
-        elif trade.side is Side.SELL and trade.order_type is OrderType.STOP and l <= price:
-            fill = min(price, o)
+            base = o
+        elif buy and trade.order_type is OrderType.LIMIT and l <= price - depth:
+            base = min(price, o)
+        elif buy and trade.order_type is OrderType.STOP and h >= price:
+            base = max(price, o)
+        elif not buy and trade.order_type is OrderType.LIMIT and h >= price + depth:
+            base = max(price, o)
+        elif not buy and trade.order_type is OrderType.STOP and l <= price:
+            base = min(price, o)
 
-        if fill is None:
+        if base is None:
             return False
+        fill = base
+        if taker and slip:
+            fill = min(base + slip, h) if buy else max(base - slip, l)
         trade.status = Status.OPEN
         trade.entry_price = fill
         trade.entry_time = time
         trade.best_price = trade.worst_price = fill
-        if fill == o:
+        if base == o:
             trade.tags["filled_at_open"] = True
         return True
 
@@ -407,7 +427,7 @@ class Broker:
             trade.worst_price = max(trade.worst_price, min(h, trade.stop_loss))
 
     def _check_exit(self, trade: Trade, time, o: float, h: float, l: float,
-                    allow_tp: bool, fill_candle: bool) -> bool:
+                    allow_tp: bool, fill_candle: bool, slip: float = 0.0, depth: float = 0.0) -> bool:
         o, h, l = (self.exit_quote(trade.side, p) for p in (o, h, l))
         # A gap through a level only fills at the open if the trade existed at the open.
         gap_ok = not fill_candle or trade.tags.get("filled_at_open", False)
@@ -415,17 +435,17 @@ class Broker:
         if trade.side is Side.BUY:
             if l <= trade.stop_loss:
                 price = min(trade.stop_loss, o) if gap_ok else trade.stop_loss
-                self._exit(trade, time, price, ExitReason.STOP_LOSS)
+                self._exit(trade, time, max(price - slip, l), ExitReason.STOP_LOSS)
                 return True
-            if allow_tp and h >= trade.take_profit:
+            if allow_tp and h >= trade.take_profit + depth:
                 self._exit(trade, time, max(trade.take_profit, o), ExitReason.TAKE_PROFIT)
                 return True
         else:
             if h >= trade.stop_loss:
                 price = max(trade.stop_loss, o) if gap_ok else trade.stop_loss
-                self._exit(trade, time, price, ExitReason.STOP_LOSS)
+                self._exit(trade, time, min(price + slip, h), ExitReason.STOP_LOSS)
                 return True
-            if allow_tp and l <= trade.take_profit:
+            if allow_tp and l <= trade.take_profit - depth:
                 self._exit(trade, time, min(trade.take_profit, o), ExitReason.TAKE_PROFIT)
                 return True
         return False

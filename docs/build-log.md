@@ -1887,3 +1887,30 @@ Python unchanged (no Python files touched); not run here (no pytest in Claude's 
 4. Switch the pair to XAUUSD: the meter still shows the six currencies.
 
 **Decision:** [0042](decisions/0042-forex-profit-supreme.md).
+
+## 6 Dec 2026: fills get worse on quiet candles, on the `orderflow` branch
+
+**Asked for (Jeevesh):** "in some very low liquidity pools you don't get the entry at the required place, can it be done in forex replay".
+
+**Built (Claude):**
+- **The engine** (`broker.py`, then `broker.js`): optional slip and depth per candle.
+  - **Market and stop entries, and stop losses:** fill worse by the slip, never past the candle.
+  - **Limits and take profits:** fill only once the price trades through them by the depth.
+- **`web/js/liquidity.js`:** slip and depth from each candle's tick volume against the same minute's average over the previous 20 days.
+- **Account settings, "Thin liquidity":** on/off (off by default), slippage at normal volume (0.1 pip), trade-through for limits (0.2 pip), thinnest counted (5x).
+- **Backtests:** rebuilt with the same settings, so they come back identical.
+
+**Tests:**
+- **The engine fixture:** regenerated with 60 thin-liquidity scenarios (180 scenarios, 3,154 trades). The 120 old scenarios are unchanged.
+- **New tests:** 3 JavaScript engine tests, 3 liquidity tests and 2 Python engine tests.
+- **Totals:** 249 JavaScript tests, all passing.
+- **Python:** run in Claude's own copy without `data/` and `docs/`: 181 passed, including every engine test. 9 failed on files that copy did not have (docs, data, pyarrow). Run `python -m pytest` on your laptop to confirm the full 190.
+
+**Not checked in a browser** (Claude could not open the app this time).
+
+**How to check:**
+1. Account settings → tick "Realistic fills on quiet candles".
+2. Replay EURUSD around 02:30 IST (the rollover, very thin). Put a buy limit exactly at a low that later gets touched once: it should not fill.
+3. A market order there should fill a little above the ask shown.
+
+**Decision:** [0043](decisions/0043-thin-liquidity-fills.md).

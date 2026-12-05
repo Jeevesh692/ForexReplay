@@ -93,6 +93,10 @@ export class TradingPanel {
     setting("set-commission", "commissionPerLot");
     setting("set-commission-side", "commissionPerSide");
     setting("order-spread", "minSpreadPips");
+    setting("set-thin", "thinFills");
+    setting("set-thin-slip", "slipPips");
+    setting("set-thin-depth", "depthPips");
+    setting("set-thin-cap", "thinCap");
     this.el("order-size").addEventListener("change", (event) => {
       const key = trading.account.settings.sizeMode === "risk" ? "riskPercent" : "fixedLots";
       saveSettings(trading.updateSettings({ [key]: event.target.value }));
@@ -140,6 +144,11 @@ export class TradingPanel {
     this.el("set-commission").value = s.commissionPerLot;
     this.el("set-commission-side").checked = s.commissionPerSide;
     this.el("order-spread").value = s.minSpreadPips;
+    this.el("set-thin").checked = s.thinFills;
+    this.el("set-thin-slip").value = s.slipPips;
+    this.el("set-thin-depth").value = s.depthPips;
+    this.el("set-thin-cap").value = s.thinCap;
+    for (const id of ["set-thin-slip", "set-thin-depth", "set-thin-cap"]) this.el(id).disabled = !s.thinFills;
     const size = this.el("order-size");
     const risk = s.sizeMode === "risk";
     size.value = risk ? s.riskPercent : s.fixedLots.toFixed(2);

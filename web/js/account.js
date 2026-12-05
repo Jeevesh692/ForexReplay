@@ -34,6 +34,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   commissionPerLot: 4, // $ per lot, round turn (Jeevesh's broker)
   commissionPerSide: false, // true: the $ per lot is charged on the way in and again on the way out (twice)
   minSpreadPips: 0,
+  // Thin liquidity (liquidity.js, decision 0043): off unless switched on, so saved backtests rebuild as they were.
+  thinFills: false,
+  slipPips: 0.1, // slippage of market and stop orders at normal volume; grows as the candle gets thinner
+  depthPips: 0.2, // how far the price must trade through a limit or a target at normal volume
+  thinCap: 5, // the thinnest a candle counts as (5 = a fifth of the usual volume or less)
 });
 
 const LIMITS = {
@@ -42,6 +47,9 @@ const LIMITS = {
   fixedLots: [0.01, 1000],
   commissionPerLot: [0, 1000],
   minSpreadPips: [0, 1000],
+  slipPips: [0, 50],
+  depthPips: [0, 50],
+  thinCap: [1, 20],
 };
 
 /** Fill gaps and replace nonsense with defaults, so a damaged saved value can never break the app. */
@@ -56,6 +64,7 @@ export function cleanSettings(raw) {
   }
   if (raw.sizeMode === "risk" || raw.sizeMode === "lots") out.sizeMode = raw.sizeMode;
   if (typeof raw.commissionPerSide === "boolean") out.commissionPerSide = raw.commissionPerSide;
+  if (typeof raw.thinFills === "boolean") out.thinFills = raw.thinFills;
   out.fixedLots = Math.round(out.fixedLots * LOT_UNITS) / LOT_UNITS;
   return out;
 }
