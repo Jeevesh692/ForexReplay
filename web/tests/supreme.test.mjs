@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { Candles } from "../js/data.js";
 import { cleanIndicators, computeIndicators, DEFAULT_INDICATORS, IndicatorEngine } from "../js/indicators.js";
-import { meterAt, meterCurrencies, meterPairs, pairScore, secondsToClose, strengthStep } from "../js/meter.js";
+import { meterAt, meterCurrencies, meterPairs, MinuteMonths, pairScore, secondsToClose, strengthStep } from "../js/meter.js";
 import { ReplayClock } from "../js/replay.js";
 import {
   computeSupreme, dlineColour, FPS_COLOURS, jurik, lwma, signalArrows, supremeBars, supremeDline, supremeFilter, supremeSignal,
@@ -147,7 +147,7 @@ test("six currencies and fifteen pairs from the five dollar pairs; gold is left 
   assert.deepEqual(meterCurrencies(symbols), ["EUR", "GBP", "AUD", "USD", "CAD", "JPY"]);
   const pairs = meterPairs(symbols);
   assert.equal(pairs.length, 15);
-  assert.deepEqual(pairs.filter((p) => p.cross).map((p) => p.symbol).sort(),
+  assert.deepEqual(pairs.filter((p) => p.synthetic).map((p) => p.symbol).sort(),
     ["AUDCAD", "AUDJPY", "CADJPY", "EURAUD", "EURCAD", "EURGBP", "EURJPY", "GBPAUD", "GBPCAD", "GBPJPY"]);
 });
 
@@ -183,4 +183,46 @@ test("the meter never reads a minute that has not opened before the moment asked
 test("the clock: seconds left in the chart's newest candle", () => {
   assert.equal(secondsToClose(900, 900, 1500), 300);
   assert.equal(secondsToClose(900, 900, 1800), 0);
+});
+
+test("all 28 pairs: eight currencies, every pair real, nothing worked out", () => {
+  const C = ["EUR", "GBP", "AUD", "NZD", "USD", "CAD", "CHF", "JPY"];
+  const all = C.flatMap((a, i) => C.slice(i + 1).map((b) => a + b));
+  const pairs = meterPairs([...all, "XAUUSD"]);
+  assert.equal(pairs.length, 28);
+  assert.ok(pairs.every((p) => !p.synthetic));
+  assert.deepEqual(meterCurrencies(all), C);
+});
+
+test("a real cross wins over one worked out from the dollar pairs", () => {
+  // EURJPY's own minutes say it fell all day; the dollar pairs would say it rose.
+  const own = minutes([[T, 165000, 165000, 165000, 165000], [T + 60, 165000, 165000, 164000, 164000]], 3);
+  const m = meterAt({ EURUSD: eur, USDJPY: jpy, EURJPY: own }, T + 120);
+  const p = m.pairs.find((x) => x.symbol === "EURJPY");
+  assert.equal(p.synthetic, false);
+  assert.equal(p.score, -100);
+});
+
+test("the meter loads only the month files around the moment", async () => {
+  const manifest = { digits: 5, months: [
+    { file: "EURGBP/M1/2026-01.bin", first: 1000, last: 2_000_000 },
+    { file: "EURGBP/M1/2026-02.bin", first: 2_000_060, last: 4_000_000 },
+    { file: "EURGBP/M1/2026-03.bin", first: 4_000_060, last: 6_000_000 }] };
+  const bar = (t) => new Int32Array([t, 85000, 85010, 84990, 85005, 10, 1]).buffer;
+  const asked = [];
+  const fetchFn = async (url) => {
+    asked.push(url);
+    if (url.endsWith("manifest.json")) return { ok: true, json: async () => manifest };
+    return { ok: true, arrayBuffer: async () => bar(url.includes("2026-02") ? 2_000_060 : 4_000_060) };
+  };
+  let ready = 0;
+  const months = new MinuteMonths({ fetchFn, onReady: () => ready++ });
+  assert.equal(months.get("EURGBP", 4_100_000), null, "loading");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(months.get("EURGBP", 4_100_000), null, "manifest in, months loading");
+  await new Promise((r) => setTimeout(r, 0));
+  const c = months.get("EURGBP", 4_100_000);
+  assert.equal(c.length, 2, "February (three days back reach it) and March");
+  assert.deepEqual(asked.filter((u) => u.endsWith(".bin")).sort(), ["data/EURGBP/M1/2026-02.bin", "data/EURGBP/M1/2026-03.bin"]);
+  assert.ok(ready >= 2);
 });

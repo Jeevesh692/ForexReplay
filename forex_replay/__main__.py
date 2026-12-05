@@ -158,6 +158,18 @@ def cmd_ticks(args) -> None:
     download(args.symbols, date.fromisoformat(args.date_from), end)
 
 
+def cmd_bars(args) -> None:
+    """The 28 currency pairs (decision 0045): export candles from the MT5 terminal into data/."""
+    from .mt5bars import export
+
+    report = export([s.upper() for s in args.symbols] or None, args.date_from, args.years)
+    done = [p for p, r in report.items() if "error" not in r]
+    late = [p for p, r in report.items() if "warning" in r]
+    print(f"\n{len(done)} pair(s) exported to data/. Start the app (or run: python -m forex_replay data) to build them.")
+    if late:
+        print(f"Started late (MT5's bar limit?): {', '.join(late)}")
+
+
 def cmd_flow(args) -> None:
     """Order flow, Phase 1: build M1 bars, 15-second buckets, baselines and the quality report from the cached ticks."""
     from .flow import FLOW_DIR, biggest_file, build
@@ -225,6 +237,12 @@ def build_parser() -> argparse.ArgumentParser:
     ticks.add_argument("--from", dest="date_from", default="2025-08-01", help="first broker-server day")
     ticks.add_argument("--to", dest="date_to", help="last broker-server day (default today)")
     ticks.set_defaults(func=cmd_ticks)
+
+    bars = sub.add_parser("bars", help="export 1-minute and H1/H4/D1 candles of the 28 currency pairs from the MT5 terminal (must be logged in)")
+    bars.add_argument("symbols", nargs="*", help="e.g. EURGBP GBPJPY (default: all 28)")
+    bars.add_argument("--from", dest="date_from", default="2025-07-31", help="first day of the 1-minute candles")
+    bars.add_argument("--years", type=int, default=4, help="years of H1, H4 and D1 history")
+    bars.set_defaults(func=cmd_bars)
 
     flow = sub.add_parser("flow", help="order flow: build M1 bars, 15-second buckets and baselines from cached ticks")
     flow.add_argument("action", choices=["build"])

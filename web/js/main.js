@@ -1,6 +1,6 @@
 // App start-up: load data, build the chart, wire the top bar and the replay.
 
-import { formatLots, formatMoney, formatSignedMoney, loadSettings, pointValueFor } from "./account.js";
+import { dollarPairFor, dollarRate, formatLots, formatMoney, formatSignedMoney, loadSettings, pointValueFor } from "./account.js";
 import { drawingsBefore, rebuild } from "./backtest.js";
 import { loadRules as loadChallengeRules } from "./challenge.js";
 import { AdrPanel } from "./adrpanel.js";
@@ -38,7 +38,7 @@ import { cleanStateSettings, eventLabel, marketState, STATE_WORDS } from "./mark
 import { bubbles as findBubbles, BubbleLayer, candleFlow, cleanFlowLayer, dayResets, divergences, FlowSeries, STORAGE_KEY as KEY_FLOW_LAYER } from "./orderflow.js";
 import { getSessions, sessionsBetween } from "./sessions.js";
 import { FPS_PARTS } from "./supreme.js";
-import { meterAt, meterSymbols, secondsToClose } from "./meter.js";
+import { meterAt, meterSymbols, MinuteMonths, secondsToClose } from "./meter.js";
 import { clearGroup, combinedAccount, Follower, loadGroup, newGroupId, positionAt, saveGroup } from "./linked.js";
 import { cleanCostSettings, minTargetR, positionPlan, STORAGE_KEY as KEY_COSTS, stopLimits, warningText } from "./costs.js";
 import { atrBefore, bubbleRule, candleRules, cleanTriggerSettings, currentM5, RULE_HELP, RULE_NAMES, RULES, STORAGE_KEY as KEY_TRIGGER, trigger as triggerOn } from "./trigger.js";
@@ -153,6 +153,31 @@ async function boot() {
 
   const redrawData = renderDataView($("data-view"), { manifest, quality, candles: m5 });
 
+  // Money in dollars (decision 0045): on a pair without the dollar (EURGBP), a point is worth the second
+  // currency, converted with that currency's dollar pair (GBPUSD) at the moment. Pairs loaded for that, or as
+  // the other pairs of a linked replay, are kept here and shared.
+  const allSymbols = symbols.map((s) => s.symbol);
+  const pairCache = new Map([[manifest.symbol, Promise.resolve(loaded)]]); // symbol -> loadSymbol's promise
+  const loadCached = (symbol) => {
+    if (!pairCache.has(symbol)) pairCache.set(symbol, loadSymbol(symbol).catch((err) => { pairCache.delete(symbol); throw err; }));
+    return pairCache.get(symbol);
+  };
+  async function pricingFor(symbol, pairManifest, times) {
+    const quote = symbol.slice(3);
+    if (quote === "USD" || symbol.startsWith("USD")) return pointValueFor(symbol, pairManifest.digits, pairManifest.contract_size);
+    const pair = dollarPairFor(quote, allSymbols);
+    if (!pair) throw new Error(`${symbol} needs ${quote}USD or USD${quote} to turn its money into dollars: export that pair too.`);
+    const conversion = await loadCached(pair);
+    return pointValueFor(symbol, pairManifest.digits, pairManifest.contract_size, dollarRate(times, pair, conversion.candles));
+  }
+  let pointValue;
+  try {
+    pointValue = await pricingFor(manifest.symbol, manifest, m5);
+  } catch (err) {
+    showError(`Could not open ${manifest.symbol}.\n${err.message}`);
+    return;
+  }
+
   if (!lib) {
     showError("TradingView Lightweight Charts is not downloaded yet.\n" +
       "Restart the app with an internet connection, or attach the file in the chat.");
@@ -259,7 +284,7 @@ async function boot() {
   // ------------------------------------------------------------ trading
   const UP = "#26a69a", DOWN = "#ef5350", PENDING = "#ffb74d", ENTRY = "#d1d4dc";
   const trading = new Trading({
-    m5, clock, pipPoints: manifest.pip_points, pointValue: pointValueFor(manifest.symbol, manifest.digits, manifest.contract_size),
+    m5, clock, pipPoints: manifest.pip_points, pointValue,
     settings: loadSettings(), challenge: loadChallengeRules(), barSeconds: manifest.bar_seconds, onChange: () => refreshTrading(),
   });
   const formatR = (r) => `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`;
@@ -1643,29 +1668,19 @@ async function boot() {
   // reads only minutes that opened before it: no look-ahead, whichever pair is on screen.
   const meterBox = $("fps-meter");
   const meterWanted = meterSymbols(symbols.map((s) => s.symbol));
-  const meterSources = {}; // symbol -> its 1-minute candles
-  const meterFailed = [];
+  // Pairs whose whole history is loaded anyway (the one on screen, the other pairs of a linked replay) are read
+  // directly; for the rest only the month files around the moment are loaded (meter.js, MinuteMonths).
+  const meterSources = {}; // symbol -> its 1-minute candles, whole
   if (meterWanted.includes(manifest.symbol)) meterSources[manifest.symbol] = loaded.candles;
-  let meterLoading = null;
+  const meterMonths = new MinuteMonths({ onReady: () => scheduleMeter() });
   let meterQueued = false;
   let meterFolded = recall(KEY_METER_FOLD, "open") === "folded";
-  function loadMeterPairs() {
-    if (!meterLoading) {
-      meterLoading = Promise.all(meterWanted.filter((s) => !meterSources[s]).map(async (s) => {
-        try { meterSources[s] = (await loadSymbol(s)).candles; } catch (err) { console.error(err); meterFailed.push(s); }
-      })).then(() => scheduleMeter());
-    }
-    return meterLoading;
-  }
   function scheduleMeter() { // at most once a frame, however fast the replay plays
     if (meterQueued) return;
     meterQueued = true;
     requestAnimationFrame(() => { meterQueued = false; renderMeter(); });
   }
-  function refreshMeter() {
-    if (indicators.fps.on && indicators.fps.meter) loadMeterPairs();
-    scheduleMeter();
-  }
+  function refreshMeter() { scheduleMeter(); }
   onTimeframeChange = scheduleMeter;
   clock.onChange(() => scheduleMeter());
   meterBox.addEventListener("click", (event) => {
@@ -1694,16 +1709,20 @@ async function boot() {
     let html = `<div class="meter-head" title="Click to ${meterFolded ? "open" : "fold"}">${showMeter ? "Supreme Meter" : "Supreme Clock"}` +
       `${clockText ? ` <span class="muted">· ${clockText}</span>` : ""} <span class="meter-fold">${meterFolded ? "&#9656;" : "&#9662;"}</span></div>`;
     if (showMeter && !meterFolded) {
-      const missing = meterWanted.filter((s) => !meterSources[s] && !meterFailed.includes(s));
+      const sources = {}, missing = [];
+      for (const s of meterWanted) {
+        const c = meterSources[s] || meterMonths.get(s, now);
+        if (c) sources[s] = c; else if (!meterMonths.failed.has(s)) missing.push(s);
+      }
+      const failed = meterWanted.filter((s) => meterMonths.failed.has(s));
       if (missing.length) {
-        html += `<div class="muted meter-note">Loading ${missing.join(", ")}…</div>`;
+        html += `<div class="muted meter-note">Loading ${missing.length} pair${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}…</div>`;
       } else {
-        const sources = Object.fromEntries(meterWanted.filter((s) => meterSources[s]).map((s) => [s, meterSources[s]]));
         const m = meterAt(sources, now);
         html += '<div class="meter-cols"><table class="meter-pairs"><tbody>' + m.pairs.map((p) => {
           if (p.score === null) return `<tr class="muted"><td>${p.symbol}</td><td></td><td></td><td>–</td></tr>`;
           const up = p.score > 0;
-          const attrs = p.cross ? ' class="cross" title="worked out from the two dollar pairs"'
+          const attrs = p.synthetic ? ' class="cross" title="no minutes for this pair: worked out from the two dollar pairs"'
             : p.symbol === manifest.symbol ? ' class="on-screen"' : ` class="switchable" data-meter-switch="${p.symbol}" title="Switch to ${p.symbol}${clock.active ? " at this minute" : ""}"`;
           return `<tr${attrs}><td>${p.symbol}</td>` +
             `<td class="${up ? "up" : "down"}">${up ? "&#9650;" : "&#9660;"}</td>` +
@@ -1713,8 +1732,8 @@ async function boot() {
           : `<tr><td>${c.currency}</td><td>${meterBar(c.strength / 9, strengthColour(c.strength))}</td><td class="num">${c.strength.toFixed(1)}</td></tr>`)).join("") +
           "</tbody></table></div>" +
           `<div class="muted meter-note">Today so far (broker day from 17:00 New York) at ${formatDateTime(now)} IST. ` +
-          `${m.currencies.length} currencies, ${m.pairs.length} pairs; italic ones are worked out from the dollar pairs.` +
-          `${meterFailed.length ? ` Could not load ${meterFailed.join(", ")}.` : ""}</div>`;
+          `${m.currencies.length} currencies, ${m.pairs.length} pairs${m.pairs.some((p) => p.synthetic) ? "; italic ones are worked out from the dollar pairs" : ""}.` +
+          `${failed.length ? ` Could not load ${failed.join(", ")}.` : ""}</div>`;
       }
     }
     meterBox.innerHTML = html;
@@ -1873,7 +1892,7 @@ async function boot() {
       await switchSymbol(saved.symbol || "EURUSD", `${journal}/${id}`, savedBase); // open the app on its pair and candles, then resume there
       return [];
     }
-    const result = rebuild(saved, { m5, pipPoints: manifest.pip_points, pointValue: pointValueFor(manifest.symbol, manifest.digits, manifest.contract_size), barSeconds: manifest.bar_seconds });
+    const result = rebuild(saved, { m5, pipPoints: manifest.pip_points, pointValue, barSeconds: manifest.bar_seconds });
     await shotQueue;
     if (clock.active && !(await backtests.end())) {
       throw new Error("the replay on screen could not be saved, so it was left open.");
@@ -2064,9 +2083,9 @@ async function boot() {
     const problems = [];
     await Promise.all(others.map(async ([symbol, id]) => {
       try {
-        const [saved, pair] = await Promise.all([store.getBacktest(group.journal, id), loadSymbol(symbol)]);
+        const [saved, pair] = await Promise.all([store.getBacktest(group.journal, id), loadCached(symbol)]);
         if (!meterSources[symbol]) meterSources[symbol] = pair.candles; // the meter can use them too
-        const f = new Follower({ saved, loaded: pair, store, pointValue: pointValueFor(symbol, pair.manifest.digits, pair.manifest.contract_size) });
+        const f = new Follower({ saved, loaded: pair, store, pointValue: await pricingFor(symbol, pair.manifest, pair.candles) });
         if (f.problems.length) problems.push(`${symbol}: the rebuild does not match its save (${f.problems.length} difference(s)).`);
         if (clock.active) f.advanceTo(liveTime());
         followers.set(symbol, f);

@@ -32,6 +32,7 @@ export class Trading {
     this.clock = clock;
     this.pipPoints = pipPoints;
     this.account = new Account(settings, pointValue);
+    this.account.now = () => this.nowIndex; // money on pairs without the dollar is converted at the moment
     this.minSpreadPoints = Math.round(this.account.settings.minSpreadPips * pipPoints);
     this.onChange = onChange;
     this.broker = this.newBroker();
@@ -69,6 +70,7 @@ export class Trading {
   adopt(rebuilt) {
     this.broker = rebuilt.broker;
     this.account = rebuilt.account;
+    this.account.now = () => this.nowIndex;
     this.actions = rebuilt.actions;
     this.startSettings = rebuilt.startSettings;
     this.minSpreadPoints = rebuilt.minSpreadPoints;
@@ -155,7 +157,7 @@ export class Trading {
     let equityLow = this.balance;
     for (const t of open) {
       const bid = !worst ? m.close[i] : (t.side === Side.BUY ? m.low[i] : m.high[i]);
-      equityLow += this.account.unrealized(t, bid, spread);
+      equityLow += this.account.unrealized(t, bid, spread, i);
     }
     const outcome = this.challenge.check(m.time[i], { balance: this.balance, equityLow, open: open.length });
     if (outcome === Outcome.FAILED) {

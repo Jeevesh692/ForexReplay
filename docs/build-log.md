@@ -1943,3 +1943,28 @@ Python unchanged (no Python files touched); not run here (no pytest in Claude's 
 4. Click **Switch** on EURUSD: back on EURUSD at the GBPUSD minute, with the trade open.
 
 **Decision:** [0044](decisions/0044-linked-replays.md).
+
+## 6 Dec 2026: all 28 currency pairs, on the `orderflow` branch
+
+**Asked for (Jeevesh):** the data for all 28 pairs, so the meter and switching cover every currency.
+
+**Built (Claude):**
+- **`python -m forex_replay bars`** (`forex_replay/mt5bars.py`): exports the 28 pairs' minutes (from 31 Jul 2025) and 4 years of H1/H4/D1 from MT5 into `data/`. It finds suffixed broker names and warns about the bar limit.
+- **`datapipe.SYMBOLS`:** prices all 28 pairs.
+- **Money on crosses** (`pointValueFor`, `dollarRate`): the second currency turned into dollars with its dollar pair, at the moment of each event. The account knows "now" from the replay.
+- **The meter:** uses every real pair (crosses too) and loads only the months around the moment (`MinuteMonths`). Any real pair can be clicked to switch.
+
+**Tests:**
+- **Python:** 4 new (the 28 names, the pricing, broker suffixes, an export read back through `read_mt5_csv`). Run in Claude's own copy: 13 passed in the exporter and data pipeline files.
+- **JavaScript:** 5 new (cross money at the moment, risk vs result moments, all 28 real, a real cross over a worked-out one, month-only loading). 260 in total, all passing.
+
+**Not checked:** the export against MT5, and the app with real cross data (neither exists yet).
+
+**How to check:**
+1. Open MT5 and log in.
+2. `python -m forex_replay bars`. Each pair prints its minute count. Any "WARNING" means set Max bars in chart to Unlimited and run again.
+3. `python -m forex_replay app`: the picker lists 29 symbols.
+4. Open EURGBP and place a trade. The risk in dollars should be the pips x lots x about $12.5 per pip (a pound per point at GBPUSD ~1.25).
+5. Tick the Meter: 8 currencies and 28 pairs, none in italics.
+
+**Decision:** [0045](decisions/0045-twenty-eight-pairs.md).

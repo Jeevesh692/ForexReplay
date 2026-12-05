@@ -40,7 +40,7 @@ python -m forex_replay nbb <strategy>  # rebuild a strategy's NBB log from every
 python -m forex_replay sweep <strategy>  # the same for the liquidity-sweep log
 ```
 
-Expected today: 190 Python tests, 255 JavaScript tests, all passing.
+Expected today: 194 Python tests, 260 JavaScript tests, all passing.
 
 ## Rules that must not be broken
 
@@ -62,7 +62,7 @@ Expected today: 190 Python tests, 255 JavaScript tests, all passing.
 
 | Area | Files |
 |---|---|
-| Data pipeline, server | `forex_replay/datapipe.py`, `forex_replay/server.py` |
+| Data pipeline, server | `forex_replay/datapipe.py` (all 28 pairs priced), `forex_replay/server.py`, `forex_replay/mt5bars.py` (`python -m forex_replay bars`: the 28 pairs from MT5, decision 0045) |
 | Candles, timeframes | `web/js/data.js`, `web/js/timeframes.js` |
 | Replay | `web/js/replay.js` |
 | Chart | `web/js/chart.js` (candles, sessions, trade lines and markers, line dragging, crosshair sync, indicator lines) |

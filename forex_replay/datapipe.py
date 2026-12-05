@@ -62,6 +62,13 @@ SYMBOLS = {
     # Gold: prices to 2 decimals ($0.01 a point), a pip taken as $0.10 (10 points), 100 ounces a lot (decision 0026).
     "XAUUSD": SymbolSpec(symbol="XAUUSD", digits=2, pip_points=10, timeframe="M1", bar_seconds=60, contract_size=100),
 }
+# The other 23 of the 28 majors and crosses (decision 0045, exported with `python -m forex_replay bars`):
+# 5 digits, or 3 when the second currency is the yen; a pip is 10 points either way.
+_CCY = ["EUR", "GBP", "AUD", "NZD", "USD", "CAD", "CHF", "JPY"]
+for _a in range(8):
+    for _b in range(_a + 1, 8):
+        _pair = _CCY[_a] + _CCY[_b]
+        SYMBOLS.setdefault(_pair, SymbolSpec(symbol=_pair, digits=3 if _CCY[_b] == "JPY" else 5, timeframe="M1", bar_seconds=60))
 
 # History before the 1-minute candles begin, shown on these charts for context (decision 0024): MT5's own
 # candles of the timeframe, up to HISTORY_YEARS before today, only where they end before the first minute.
