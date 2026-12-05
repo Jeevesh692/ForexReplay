@@ -36,6 +36,9 @@ export class Trading {
     this.onChange = onChange;
     this.broker = this.newBroker();
     this.actions = []; // [{ at: UTC time of the live candle, kind, ... }] in the order they happened
+    // Money banked on the other pairs of a linked replay (linked.js, decision 0044). Orders are sized from this
+    // pair's balance plus this, and each action records it, so a rebuild sizes the same way.
+    this.elsewhere = 0;
     this.startSettings = { ...this.account.settings }; // the account settings the run started with
     this.challengeRules = challenge; // rules for the next run; changed by the panel between replays
     this.challenge = this.newChallenge();
@@ -54,6 +57,7 @@ export class Trading {
   /** Start a fresh run (called when a new replay starts). */
   reset() {
     this.broker = this.newBroker();
+    this.elsewhere = 0;
     this.account.reset();
     this.actions = [];
     this.startSettings = { ...this.account.settings };
@@ -76,7 +80,7 @@ export class Trading {
   /** Write down an action that just succeeded, at the live candle (the furthest the replay has reached). */
   record(kind, data = {}) {
     const at = this.m5.time[this.clock.furthest - 1];
-    this.actions.push({ at, kind, ...data });
+    this.actions.push({ at, kind, ...data, ...(this.elsewhere ? { elsewhere: this.elsewhere } : {}) });
     if (!this.challenge) return;
     if (kind === "place") this.challenge.traded(at);
     this.checkChallenge(this.clock.furthest - 1, false); // a close can bank the target
@@ -84,6 +88,7 @@ export class Trading {
 
   /** Repeat a recorded action (used when a saved run is rebuilt). */
   apply(action) {
+    this.elsewhere = action.elsewhere || 0; // what the other pairs of a linked replay had banked at the time
     switch (action.kind) {
       case "place": return this.place(action.order);
       case "close": return this.closeTrade(action.id);
@@ -198,7 +203,7 @@ export class Trading {
    */
   preview({ side, type, price, stopLoss }) {
     const entry = this.plannedEntry({ side, type, price });
-    return this.account.size(Math.abs(entry - stopLoss), this.balance, entry);
+    return this.account.size(Math.abs(entry - stopLoss), this.balance + this.elsewhere, entry);
   }
 
   /**
@@ -259,7 +264,7 @@ export class Trading {
       const entry = trade.orderType === OrderType.MARKET ? trade.plannedEntry : (changes.price ?? trade.orderPrice);
       const stop = changes.stopLoss ?? trade.stopLoss;
       Broker.validate(trade.side, entry, stop, changes.takeProfit ?? trade.takeProfit);
-      sized = this.account.size(Math.abs(entry - stop), this.balance, entry);
+      sized = this.account.size(Math.abs(entry - stop), this.balance + this.elsewhere, entry);
       if (sized.error) throw new InvalidOrder(sized.error);
     }
     this.broker.modify(trade, this.bid, { price: null, ...changes }, this.spread);

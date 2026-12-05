@@ -47,7 +47,8 @@ export class Backtests {
     this.onStrategiesChanged = onStrategiesChanged || (() => {});
     this.editing = null; // { name, questions } while a checklist is being edited
     this.selected = null; // the strategy whose sessions the dialog lists (null = all)
-    this.current = null; // { id, name, journal, created, startTime } of the run on screen
+    this.current = null; // { id, name, journal, created, startTime, group? } of the run on screen
+    this.group = null; // { id, sessions } of the linked replay new sessions belong to (linked.js), or null
     this.everSaved = false;
     this.drawingsTouched = false;
     this.timer = null;
@@ -234,7 +235,7 @@ export class Backtests {
     this.stopTimer();
     this.current = {
       id: newId(), name: `${symbol} from ${formatDateTime(startTime)}`, journal: this.journal,
-      created: new Date().toISOString(), startTime,
+      created: new Date().toISOString(), startTime, ...(this.group ? { group: this.group } : {}),
     };
     this.everSaved = false;
     this.drawingsTouched = false;
@@ -244,8 +245,8 @@ export class Backtests {
   /** A saved backtest has been rebuilt and is on screen again. */
   continueWith(saved) {
     this.stopTimer();
-    const { id, name, journal, created, startTime } = saved;
-    this.current = { id, name, journal, created, startTime };
+    const { id, name, journal, created, startTime, group } = saved;
+    this.current = { id, name, journal, created, startTime, ...(group ? { group } : {}) };
     this.journal = journal; // new sessions follow the strategy you came back to
     this.everSaved = true;
     this.drawingsTouched = false;

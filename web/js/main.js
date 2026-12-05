@@ -39,6 +39,7 @@ import { bubbles as findBubbles, BubbleLayer, candleFlow, cleanFlowLayer, dayRes
 import { getSessions, sessionsBetween } from "./sessions.js";
 import { FPS_PARTS } from "./supreme.js";
 import { meterAt, meterSymbols, secondsToClose } from "./meter.js";
+import { clearGroup, combinedAccount, Follower, loadGroup, newGroupId, positionAt, saveGroup } from "./linked.js";
 import { cleanCostSettings, minTargetR, positionPlan, STORAGE_KEY as KEY_COSTS, stopLimits, warningText } from "./costs.js";
 import { atrBefore, bubbleRule, candleRules, cleanTriggerSettings, currentM5, RULE_HELP, RULE_NAMES, RULES, STORAGE_KEY as KEY_TRIGGER, trigger as triggerOn } from "./trigger.js";
 
@@ -181,6 +182,7 @@ async function boot() {
   let triggerSettings = cleanTriggerSettings((() => { try { return JSON.parse(recall(KEY_TRIGGER, "null")); } catch { return null; } })());
   let atrMemo = { period: null, values: null }; // the trigger panel's ATR on every 5-minute candle
   let panel = null; // trading panel (created below, once the chart exists)
+  let onTradingRefresh = () => {}; // the linked pairs' box (below) follows the trading panel
   loadSavedSessions();
 
   const hint = $("hint");
@@ -422,6 +424,7 @@ async function boot() {
     challengeOutcome = c ? c.outcome : null;
     if (adrPanel) adrPanel.render();
     if (panel) panel.render();
+    onTradingRefresh();
     renderSetupCard();
     renderTrigger();
     drawTrades();
@@ -1666,6 +1669,8 @@ async function boot() {
   onTimeframeChange = scheduleMeter;
   clock.onChange(() => scheduleMeter());
   meterBox.addEventListener("click", (event) => {
+    const row = event.target.closest("[data-meter-switch]");
+    if (row) { if (row.dataset.meterSwitch !== manifest.symbol) switchSymbol(row.dataset.meterSwitch); return; }
     if (!event.target.closest(".meter-head")) return;
     meterFolded = !meterFolded;
     remember(KEY_METER_FOLD, meterFolded ? "folded" : "open");
@@ -1698,7 +1703,9 @@ async function boot() {
         html += '<div class="meter-cols"><table class="meter-pairs"><tbody>' + m.pairs.map((p) => {
           if (p.score === null) return `<tr class="muted"><td>${p.symbol}</td><td></td><td></td><td>–</td></tr>`;
           const up = p.score > 0;
-          return `<tr${p.cross ? ' class="cross" title="worked out from the two dollar pairs"' : ""}><td>${p.symbol}</td>` +
+          const attrs = p.cross ? ' class="cross" title="worked out from the two dollar pairs"'
+            : p.symbol === manifest.symbol ? ' class="on-screen"' : ` class="switchable" data-meter-switch="${p.symbol}" title="Switch to ${p.symbol}${clock.active ? " at this minute" : ""}"`;
+          return `<tr${attrs}><td>${p.symbol}</td>` +
             `<td class="${up ? "up" : "down"}">${up ? "&#9650;" : "&#9660;"}</td>` +
             `<td>${meterBar(Math.abs(p.score) / 100, up ? "#2962ff" : "#ef5350")}</td><td class="num">${p.score.toFixed(1)}</td></tr>`;
         }).join("") + '</tbody></table><table class="meter-ccy"><tbody>' + m.currencies.map((c) => (c.strength === null
@@ -1784,6 +1791,7 @@ async function boot() {
 
   clock.onChange(() => redrawProfiles()); // anchored profiles grow, and the day levels move, with the replay
   clock.onChange((_, reason) => {
+    if (reason === "start" && !resuming && !enteringLinked && group) leaveLinked(); // a new replay of its own ends the linked one
     if (reason === "start" && !resuming) { // a new replay is a new run: no trades carried over
       trading.reset();
       shotsTaken.clear();
@@ -1845,6 +1853,7 @@ async function boot() {
   });
 
   function leaveReplay() {
+    if (group) leaveLinked(); // the other pairs are saved where they got to; each can be resumed on its own
     clock.stop();
     trading.challengeRules = loadChallengeRules(); // likewise its challenge rules
     trading.reset();
@@ -1856,8 +1865,9 @@ async function boot() {
   }
 
   /** Rebuild a saved backtest and open it at the point it had reached. Returns the rebuild's problems. */
-  async function resumeBacktest(journal, id) {
+  async function resumeBacktest(journal, id, { linked = false } = {}) {
     const saved = await store.getBacktest(journal, id);
+    if (group && !linked) await leaveLinked(); // opening another session leaves the linked replay
     const savedBase = saved.barSeconds === 3600 ? "H1" : "M1"; // swing sessions replayed hours
     if ((saved.symbol || "EURUSD") !== manifest.symbol || (saved.barSeconds && savedBase !== baseMode)) {
       await switchSymbol(saved.symbol || "EURUSD", `${journal}/${id}`, savedBase); // open the app on its pair and candles, then resume there
@@ -1884,6 +1894,10 @@ async function boot() {
     if (TIMEFRAMES.some((t) => t.id === saved.timeframe)) setTimeframe(saved.timeframe, { keepPlace: false });
     panel.renderSettings();
     refreshTrading();
+    if (!linked && saved.group && saved.group.sessions && baseMode === "M1") { // part of a linked replay: bring the other pairs back too
+      setGroup({ id: saved.group.id, journal, sessions: { ...saved.group.sessions } });
+      loadFollowers();
+    }
     panel.say(result.problems.length
       ? `Resumed "${saved.name}", but the rebuild does not match the save (see Backtests).`
       : `Resumed "${saved.name}": ${saved.actions.length} action(s) repeated; every trade matches the save.`,
@@ -1999,6 +2013,7 @@ async function boot() {
   /** Open the app on another pair: save and leave the session on screen first. `resume` = "journal/id" to open there. */
   async function switchSymbol(next, resume = null, base = baseMode) {
     if (!known(next)) { panel.say(`There is no ${next} data. Put an MT5 export of it in data/ and restart the app.`, "bad"); return; }
+    if (clock.active && !resume && next !== manifest.symbol && baseMode === "M1" && base === "M1") return linkedSwitch(next);
     if (clock.active) {
       clock.pause();
       await shotQueue;
@@ -2017,6 +2032,179 @@ async function boot() {
   }
   symbolBox.addEventListener("change", () => switchSymbol(symbolBox.value));
   baseBox.addEventListener("change", () => switchSymbol(manifest.symbol, null, baseBox.value));
+
+  // ------------------------------------------------------------ linked replays (linked.js, decision 0044)
+  // Switching pairs in the middle of a replay: the session on screen is saved, the app opens on the other pair
+  // at the same moment, and every other pair of the group carries on in the background ("followers").
+  let group = null; // { id, journal, sessions: { SYMBOL: session id } } while the replay is linked to other pairs
+  let enteringLinked = false; // the clock's "start" belongs to the linked replay, not a new one of its own
+  let linkedLoading = []; // pairs still loading
+  const followers = new Map(); // symbol -> Follower
+  let followerTimer = null;
+  const linkedBox = $("linked-box");
+  const liveTime = () => m5.time[clock.furthest - 1]; // the newest minute revealed: no pair may go past it
+  const groupMeta = () => (group ? { id: group.id, sessions: { ...group.sessions } } : null);
+
+  function setGroup(g) {
+    group = g;
+    if (g) saveGroup(g); else clearGroup();
+    backtests.group = groupMeta();
+    if (backtests.current) { if (g) backtests.current.group = groupMeta(); else delete backtests.current.group; }
+    for (const f of followers.values()) f.dirty = true; // their files carry the group's list of pairs
+    renderLinked();
+  }
+
+  /** Bring the other pairs of the group in: load their minutes, rebuild their sessions, move them to now. */
+  async function loadFollowers() {
+    if (!group) return;
+    const others = Object.entries(group.sessions).filter(([s]) => s !== manifest.symbol && !followers.has(s) && !linkedLoading.includes(s));
+    if (!others.length) { renderLinked(); return; }
+    linkedLoading.push(...others.map(([s]) => s));
+    renderLinked();
+    const problems = [];
+    await Promise.all(others.map(async ([symbol, id]) => {
+      try {
+        const [saved, pair] = await Promise.all([store.getBacktest(group.journal, id), loadSymbol(symbol)]);
+        if (!meterSources[symbol]) meterSources[symbol] = pair.candles; // the meter can use them too
+        const f = new Follower({ saved, loaded: pair, store, pointValue: pointValueFor(symbol, pair.manifest.digits, pair.manifest.contract_size) });
+        if (f.problems.length) problems.push(`${symbol}: the rebuild does not match its save (${f.problems.length} difference(s)).`);
+        if (clock.active) f.advanceTo(liveTime());
+        followers.set(symbol, f);
+      } catch (err) {
+        // A pair that never had a trade or a drawing was never saved: it simply leaves the group.
+        delete group.sessions[symbol];
+        problems.push(`${symbol} could not be brought back (${err.message}); it was left out of the linked replay.`);
+      } finally {
+        linkedLoading = linkedLoading.filter((s) => s !== symbol);
+      }
+    }));
+    if (group) setGroup(group); // the list of pairs may have changed
+    updateElsewhere();
+    scheduleFollowerSave();
+    renderLinked();
+    scheduleMeter();
+    if (problems.length) panel.say(problems.join(" "), "bad");
+  }
+
+  function updateElsewhere() {
+    trading.elsewhere = [...followers.values()].reduce((sum, f) => sum + f.banked, 0);
+  }
+
+  function scheduleFollowerSave() {
+    if (followerTimer !== null) return;
+    followerTimer = setTimeout(() => { followerTimer = null; saveFollowers(); }, 2000);
+  }
+
+  function saveFollowers() {
+    if (followerTimer !== null) { clearTimeout(followerTimer); followerTimer = null; }
+    const meta = groupMeta();
+    return Promise.all([...followers.values()].map((f) => f.save(meta).then(() => true, (err) => {
+      panel.say(`${f.symbol}'s session could not be saved: ${err.message}`, "bad");
+      return false;
+    })));
+  }
+
+  async function leaveLinked() {
+    await saveFollowers();
+    followers.clear();
+    trading.elsewhere = 0;
+    setGroup(null);
+  }
+
+  // Every step forward on screen moves the other pairs to the same minute, never further.
+  clock.onChange(() => {
+    if (!group || !clock.active || !followers.size) return;
+    const t = liveTime();
+    let moved = false;
+    for (const f of followers.values()) moved = f.advanceTo(t) || moved;
+    if (moved) { updateElsewhere(); scheduleFollowerSave(); }
+    renderLinked();
+  });
+
+  /** Switch to another pair in the middle of the replay, at the same moment. */
+  async function linkedSwitch(next) {
+    if (trading.challenge) {
+      symbolBox.value = manifest.symbol;
+      panel.say("Linked replays do not handle challenge mode yet (its limits are per pair). Leave the replay to switch pairs.", "bad");
+      return;
+    }
+    clock.pause();
+    await shotQueue;
+    const at = liveTime();
+    const g = group || { id: newGroupId(), journal: backtests.current ? backtests.current.journal : backtests.journal, sessions: {} };
+    const keep = backtests.worthSaving; // a pair with no trades or drawings is not kept in the group
+    if (keep) g.sessions[manifest.symbol] = backtests.current.id; else delete g.sessions[manifest.symbol];
+    setGroup(g);
+    if (keep) {
+      if (!(await backtests.end())) {
+        symbolBox.value = manifest.symbol;
+        panel.say("The session on screen could not be saved (see the bottom bar), so the switch was stopped.", "bad");
+        return;
+      }
+    } else backtests.abandon();
+    if ((await saveFollowers()).includes(false)) { symbolBox.value = manifest.symbol; return; }
+    try { localStorage.setItem(KEY_SYMBOL, next); } catch { /* private mode: not kept */ }
+    location.search = new URLSearchParams({ symbol: next, base: "M1", linked: g.id, at: String(at) }).toString();
+  }
+
+  /** Opened by a switch: carry on the linked replay on this pair at the moment `at`. */
+  async function enterLinked(g, at) {
+    const position = positionAt(m5, at);
+    if (position < 1) throw new Error(`${manifest.symbol} has no candles before ${formatDateTime(at)} IST.`);
+    backtests.journal = g.journal;
+    setGroup(g);
+    const mine = g.sessions[manifest.symbol];
+    if (mine) { // this pair has a session in the group: bring it back, then up to the moment
+      await resumeBacktest(g.journal, mine, { linked: true });
+      setGroup(g);
+      if (position > clock.furthest) clock.jumpTo(position);
+    } else { // first time on this pair in the group: a new session starting at the moment
+      enteringLinked = true;
+      try { clock.start(position); } finally { enteringLinked = false; }
+      g.sessions[manifest.symbol] = backtests.current.id; // listed now, so a pair resumed later brings this one too
+      setGroup(g);
+    }
+    await loadFollowers();
+    panel.say(`${manifest.symbol} at ${formatDateTime(liveTime() + manifest.bar_seconds)} IST. ` +
+      `${followers.size ? `${[...followers.keys()].join(", ")} carr${followers.size > 1 ? "y" : "ies"} on in the background.` : ""}`, "ok");
+  }
+
+  /** The box in the trading panel: every pair of the group, and the account across all of them. */
+  function renderLinked() {
+    linkedBox.hidden = !group;
+    if (!group) return;
+    const list = [...followers.values()];
+    const acc = combinedAccount(trading, list);
+    const own = trading.broker.trades;
+    const count = (open, pending) => `${open} open${pending ? `, ${pending} pending` : ""}`;
+    const money = (v) => `<span class="${v >= 0 ? "up" : "down"}">${formatSignedMoney(v)}</span>`;
+    linkedBox.innerHTML = `<div class="linked-head">Linked pairs <span class="muted">· all pairs: balance <b>${formatMoney(acc.balance)}</b>, equity <b>${formatMoney(acc.equity)}</b></span></div>` +
+      '<table class="grid linked-table"><tbody>' +
+      `<tr class="on-screen"><td>${manifest.symbol}</td><td>${count(own.filter((t) => t.status === Status.OPEN).length, own.filter((t) => t.status === Status.PENDING).length)}</td>` +
+      `<td>${money(trading.equity - trading.balance)}</td><td class="muted">on screen</td></tr>` +
+      list.map((f) => `<tr><td>${f.symbol}</td><td>${count(f.counts.open, f.counts.pending)}</td><td>${money(f.floating)}</td>` +
+        `<td><button class="plain bordered small" data-linked-switch="${f.symbol}">Switch</button></td></tr>`).join("") +
+      linkedLoading.map((s) => `<tr><td>${s}</td><td colspan="3" class="muted">loading…</td></tr>`).join("") +
+      "</tbody></table>" +
+      '<p class="muted small">Switch with the pair picker, a row here, or a pair in the Supreme Meter: the replay carries on at the same minute and these pairs keep running. Orders are sized from the balance of all pairs.</p>';
+  }
+  onTradingRefresh = renderLinked;
+  linkedBox.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-linked-switch]");
+    if (button) switchSymbol(button.dataset.linkedSwitch);
+  });
+  window.addEventListener("pagehide", () => { const meta = groupMeta(); for (const f of followers.values()) f.saveNow(meta); });
+
+  if (params.get("linked")) {
+    const g = loadGroup();
+    const at = Number(params.get("at"));
+    window.history.replaceState(null, "", `?symbol=${manifest.symbol}&base=${baseMode}`);
+    if (g && g.id === params.get("linked") && Number.isFinite(at) && baseMode === "M1") {
+      enterLinked(g, at).catch((err) => panel.say(`Could not carry on the linked replay: ${err.message}`, "bad"));
+    } else {
+      panel.say("The linked replay could not be found in this browser, so this pair opened on its own.", "bad");
+    }
+  }
 
   // Opened to resume a session of this pair (after switching from another pair).
   if (params.get("resume")) {

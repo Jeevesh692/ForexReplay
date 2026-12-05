@@ -806,3 +806,16 @@ table.calendar .count { color: var(--muted); font-size: 11.5px; }
 .fps-meter .meter-bar { display: inline-block; width: 60px; height: 8px; background: var(--panel-2); border-radius: 2px; vertical-align: middle; }
 .fps-meter .meter-bar i { display: block; height: 100%; border-radius: 2px; }
 .fps-meter .meter-note { margin-top: 4px; max-width: 420px; white-space: normal; }
+.fps-meter tr.switchable { cursor: pointer; }
+.fps-meter tr.switchable:hover td { background: var(--panel-2); }
+.fps-meter tr.on-screen td:first-child { font-weight: 600; }
+
+/* ---------- linked replays: the other pairs of the run (linked.js, decision 0044) ---------- */
+.linked { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.linked[hidden] { display: none; }
+.linked .linked-head { font-weight: 600; margin-bottom: 4px; }
+.linked .linked-head .muted { font-weight: 400; }
+.linked .linked-table { width: 100%; font-size: 12px; }
+.linked .linked-table tr.on-screen td:first-child { font-weight: 600; }
+.linked .up { color: var(--up); }
+.linked .down { color: var(--down); }

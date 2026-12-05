@@ -1914,3 +1914,32 @@ Python unchanged (no Python files touched); not run here (no pytest in Claude's 
 3. A market order there should fill a little above the ask shown.
 
 **Decision:** [0043](decisions/0043-thin-liquidity-fills.md).
+
+## 6 Dec 2026: switching pairs in the middle of a replay, on the `orderflow` branch
+
+**Asked for (Jeevesh):** "build the switching pairs in middle however hard it is", to trade whichever pair the Supreme Meter shows moving.
+
+**Built (Claude):**
+- **`web/js/linked.js`:** the group of sessions kept in the browser, and `Follower`. A follower is a pair not on screen: its saved session rebuilt on its own minutes, moved forward to the minute on screen and saved as it changes.
+- **Switching** with the pair picker, a meter row or the Switch button keeps the replay going at the same minute. Other pairs' orders fill and their stops and targets are hit in the background.
+- **"Linked pairs" box** in the trading panel: each pair's open trades and floating result, plus balance and equity across all pairs.
+- **One account:** orders are sized from every pair's banked money (`Trading.elsewhere`, recorded with each action).
+- **Resuming** any session of a group from Backtests brings the others back.
+
+**Tests:** 6 new JavaScript tests (255 in total, all passing):
+- **Where a follower stops:** at the minute on screen and never past it.
+- **A follower's trades:** its limit fills and its target is hit while another pair is on screen.
+- **Its save:** rebuilds on its own with no differences.
+- **Sizing:** comes from both pairs, and a rebuild sizes the same.
+- **The combined account.**
+- **The group in storage.**
+
+**Not checked in a browser** (Claude could not open the app this time).
+
+**How to check:**
+1. Replay EURUSD on M15; place a buy limit below the market.
+2. Pick GBPUSD in the pair picker. The app reopens on GBPUSD at the same minute, with "Linked pairs" listing EURUSD.
+3. Play GBPUSD forward until the time EURUSD's limit should fill: its row turns to "1 open" with a floating result.
+4. Click **Switch** on EURUSD: back on EURUSD at the GBPUSD minute, with the trade open.
+
+**Decision:** [0044](decisions/0044-linked-replays.md).
