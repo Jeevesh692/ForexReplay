@@ -11,6 +11,7 @@
 
 import { zoneOffsetSeconds, zonedTimeToUtc } from "./sessions.js";
 import { serverDate } from "./timeframes.js";
+import { computeSupreme, FPS_PARTS, SupremeEngine } from "./supreme.js";
 
 // Moving averages come in five lines of each kind, for crossover strategies (an EMA 9 against an EMA 21,
 // an SMA 50 against an SMA 200): each line has its own period and colour, and is switched on by itself.
@@ -35,6 +36,8 @@ export const DEFAULT_INDICATORS = Object.freeze({
   adr: { on: false, period: 14, levels: true },
   bb: { on: false, period: 20, mult: 2 },
   or: { on: false, start: "09:30", minutes: 30, levels: true, breakout: true, buffers: {} }, // buffers: symbol -> price (breakout.js)
+  // The Forex Profit Supreme system (supreme.js, meter.js, decision 0042): one switch, and a tick box per part.
+  fps: { on: false, signal: true, bars: true, filter: true, dline: true, meter: true, clock: true },
 });
 export const OR_ZONE = "America/New_York"; // the opening range's start time is New York time, so it follows US summer time
 export const STORAGE_KEY = "forexreplay.indicators";
@@ -278,6 +281,9 @@ export function cleanIndicators(raw) {
       if (r.mult !== null && r.mult !== "" && Number.isFinite(m) && m >= 0.1 && m <= 10) out[key].mult = m;
     }
   }
+  if (raw.fps && typeof raw.fps === "object") {
+    for (const part of FPS_PARTS) if (typeof raw.fps[part] === "boolean") out.fps[part] = raw.fps[part];
+  }
   return out;
 }
 
@@ -338,6 +344,7 @@ export function computeIndicators(candles, settings) {
     if (r) { high.fill(r.hi, r.from); low.fill(r.lo, r.from); mid.fill((r.hi + r.lo) / 2, r.from); }
     lines.push(...orLines(settings.or, high, mid, low));
   }
+  if (settings.fps.on) lines.push(...computeSupreme(candles, settings.fps));
   return lines;
 }
 
@@ -408,6 +415,10 @@ export class IndicatorEngine {
       }
     }
     if (settings.or.on) lines.push(...orLines(settings.or, this.orHigh.subarray(0, n), this.orMid.subarray(0, n), this.orLow.subarray(0, n), orRedraw));
+    if (settings.fps.on) {
+      this.supreme = this.supreme || new SupremeEngine();
+      lines.push(...this.supreme.compute(candles, settings.fps, from));
+    }
     return lines;
   }
 

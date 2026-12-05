@@ -1854,3 +1854,36 @@ Python unchanged (188).
 - **One Ctrl + Z** brought back 0.00002.
 - **The dialog** showed 0.00002 for new profiles and 0.0001 for the levels.
 - **Cleaned up:** the drawing and settings were removed afterwards.
+
+## 6 Dec 2026: the Forex Profit Supreme system, on the `orderflow` branch
+
+**Asked for (Jeevesh):** "rebuild it and put in my forex replay", about the MT4 pack *Forex Profit Supreme System* (Signal, Bars, Filter, Dline, Clock and the Meter).
+
+**Built (Claude):**
+- **`web/js/supreme.js`:** the four chart parts, each with a full calculation and a step-by-step one (`SupremeEngine`, driven by `IndicatorEngine`):
+  - **Signal:** LWMA 5 / 13 crossover arrows.
+  - **Bars:** candles blue while RSI 21 > 50, red below.
+  - **Filter:** the MT4 Jurik smoothing ported as written; a histogram panel.
+  - **Dline:** MACD 12/26 as dots in pips, white at a zero cross.
+- **`web/js/meter.js`:** the currency-strength meter (MT4's formulas), for 6 currencies and 15 pairs (5 dollar pairs + 10 crosses built from them), and the candle clock.
+- **The Indicators dialog:** one "Forex Profit Supreme" switch with a tick box per part.
+- **The chart (`chart.js`):** candle colours per candle, Signal arrows merged with the trade markers, two new panels.
+- **The meter box (`main.js`):** under the legend, folds to its title when clicked; loads the other pairs the first time it is on.
+
+**Tests:** 15 new JavaScript tests (243 in total, all passing):
+- **Hand-worked values:** LWMA, the pair's number on up and down days, the strength steps, a meter with EURUSD, USDJPY and the EURJPY cross.
+- **No look-ahead:** a big move in a minute after the moment asked changes nothing.
+- **Step by step = full:** through a random replay on M5, M15 and H1, every value of every part.
+- **Settings:** parts kept, odd values replaced.
+
+Python unchanged (no Python files touched); not run here (no pytest in Claude's shell).
+
+**Not checked in a browser.** Claude could not open the app this time; the check below is for Jeevesh.
+
+**How to check:**
+1. Start the app, open Indicators, tick **Forex Profit Supreme** (all parts are ticked under it).
+2. EURUSD M15: candles turn blue and red, arrows appear at crosses, two panels open under the chart, and the meter box sits under the legend.
+3. Start a replay and step: the meter's numbers and the clock in its title move with each step; the meter's time is the replay's time.
+4. Switch the pair to XAUUSD: the meter still shows the six currencies.
+
+**Decision:** [0042](decisions/0042-forex-profit-supreme.md).

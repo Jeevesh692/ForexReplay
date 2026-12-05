@@ -67,6 +67,7 @@ Expected today: 115 Python tests, 188 JavaScript tests, all passing.
 | Replay | `web/js/replay.js` |
 | Chart | `web/js/chart.js` (candles, sessions, trade lines and markers, line dragging, crosshair sync, indicator lines) |
 | Indicators | `web/js/indicators.js` (five SMAs and five EMAs, RSI, VWAP, ATR, ADR, Bollinger Bands, the opening range and the step-by-step engine), `forex_replay/indicator_golden.py` |
+| Forex Profit Supreme | `web/js/supreme.js` (Signal arrows, Bars colours, Jurik Filter, Dline), `web/js/meter.js` (currency-strength meter and candle clock, 6 currencies from the 5 dollar pairs), decision 0042; the meter box in `web/js/main.js` |
 | Breakout candle | `web/js/breakout.js` (NY ORB: the first M5 close beyond the opening range ± buffer in 10:00-10:55 New York, judged for displacement, on closed M5 candles, decision 0032); drawn in `markersFor` in `web/js/main.js` |
 | Setup finder | `web/js/setups.js` (RSI + Bollinger reversal setups on closed H4 candles, decision 0030); the card, N jump and pause in `web/js/main.js` |
 | Two charts | `web/js/layergroup.js` (both charts' drawing layers as one); panes in `web/js/main.js` |

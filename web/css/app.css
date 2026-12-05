@@ -785,3 +785,24 @@ table.calendar .count { color: var(--muted); font-size: 11.5px; }
 .draw-detail[hidden] { display: none; }
 .draw-detail input[type="range"] { width: 110px; }
 #draw-detail-text { min-width: 70px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---------- the Forex Profit Supreme Meter and Clock (meter.js, decision 0042) ---------- */
+.fps-meter {
+  position: absolute; z-index: 6; top: 64px; left: 12px; max-width: calc(100% - 110px);
+  background: rgba(30, 34, 45, 0.94); border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 8px 6px; font-size: 11.5px; font-variant-numeric: tabular-nums;
+}
+.fps-meter[hidden] { display: none; }
+.fps-meter .meter-head { cursor: pointer; font-weight: 600; white-space: nowrap; user-select: none; }
+.fps-meter .meter-head .muted { font-weight: 400; }
+.fps-meter .meter-fold { color: var(--muted); margin-left: 4px; }
+.fps-meter .meter-cols { display: flex; gap: 12px; align-items: flex-start; margin-top: 4px; }
+.fps-meter table { border-collapse: collapse; }
+.fps-meter td { padding: 0 4px; line-height: 15px; }
+.fps-meter td.num { text-align: right; min-width: 38px; }
+.fps-meter td.up { color: #2962ff; }
+.fps-meter td.down { color: var(--down); }
+.fps-meter tr.cross td:first-child { font-style: italic; color: var(--muted); }
+.fps-meter .meter-bar { display: inline-block; width: 60px; height: 8px; background: var(--panel-2); border-radius: 2px; vertical-align: middle; }
+.fps-meter .meter-bar i { display: block; height: 100%; border-radius: 2px; }
+.fps-meter .meter-note { margin-top: 4px; max-width: 420px; white-space: normal; }

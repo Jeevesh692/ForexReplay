@@ -37,6 +37,8 @@ import { cleanFlowSettings, cleanProfileSettings, newProfileSettings, pipsToSlid
 import { cleanStateSettings, eventLabel, marketState, STATE_WORDS } from "./marketstate.js";
 import { bubbles as findBubbles, BubbleLayer, candleFlow, cleanFlowLayer, dayResets, divergences, FlowSeries, STORAGE_KEY as KEY_FLOW_LAYER } from "./orderflow.js";
 import { getSessions, sessionsBetween } from "./sessions.js";
+import { FPS_PARTS } from "./supreme.js";
+import { meterAt, meterSymbols, secondsToClose } from "./meter.js";
 import { cleanCostSettings, minTargetR, positionPlan, STORAGE_KEY as KEY_COSTS, stopLimits, warningText } from "./costs.js";
 import { atrBefore, bubbleRule, candleRules, cleanTriggerSettings, currentM5, RULE_HELP, RULE_NAMES, RULES, STORAGE_KEY as KEY_TRIGGER, trigger as triggerOn } from "./trigger.js";
 
@@ -52,6 +54,7 @@ const KEY_LAYOUT = "forexreplay.layout";
 const KEY_SIDE_TF = "forexreplay.sidetimeframe";
 const KEY_DRAW_STYLES = "forexreplay.drawstyles";
 const KEY_FIB_DEFAULTS = "forexreplay.fibdefaults";
+const KEY_METER_FOLD = "forexreplay.fpsmeter"; // "folded" when the Supreme Meter is closed to its title
 
 function remember(key, value) {
   try { localStorage.setItem(key, value); } catch { /* private mode: ignore */ }
@@ -1259,6 +1262,7 @@ async function boot() {
     drawings.clear();
   });
 
+  let onTimeframeChange = () => {}; // the Supreme Meter's clock (below) follows the timeframe
   const tfButtons = [...$("timeframes").querySelectorAll("button")];
   function setTimeframe(tf, { keepPlace = true } = {}) {
     // Stay at the same place in history, unless you were at the newest candle: then stay at the newest.
@@ -1270,6 +1274,7 @@ async function boot() {
     tfButtons.forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
     chart.setCandles(tf, view.display, { keepTime });
     drawTrades();
+    onTimeframeChange();
   }
   tfButtons.forEach((b) => {
     b.disabled = timeframeOf(b.dataset.tf).seconds < manifest.bar_seconds; // no candles finer than the replay's
@@ -1587,6 +1592,7 @@ async function boot() {
         indicatorsDialog.querySelector(`[data-buffer-note="${key}"]`).textContent = `for ${manifest.symbol}`;
       }
     }
+    for (const part of FPS_PARTS) indicatorsDialog.querySelector(`[data-fps="${part}"]`).checked = indicators.fps[part];
     indicatorsButton.classList.toggle("active", Object.values(indicators).some((s) => (Array.isArray(s) ? s.some((l) => l.on) : s.on)));
   }
   function applyIndicators() {
@@ -1613,10 +1619,12 @@ async function boot() {
         ...(buffer ? { buffers: { ...indicators[key].buffers, [manifest.symbol]: buffer.value } } : {}),
       };
     }
+    for (const part of FPS_PARTS) raw.fps[part] = indicatorsDialog.querySelector(`[data-fps="${part}"]`).checked;
     indicators = cleanIndicators(raw);
     remember(KEY_INDICATORS, JSON.stringify(indicators));
     for (const c of [chart, sidePane.chart]) if (c) c.setIndicators(indicators);
     drawTrades(); // the breakout marker follows the settings
+    refreshMeter();
     renderIndicatorForm(); // a refused period snaps back to what is used
   }
   indicatorsDialog.addEventListener("change", (event) => {
@@ -1625,6 +1633,86 @@ async function boot() {
   indicatorsButton.addEventListener("click", () => { renderIndicatorForm(); indicatorsDialog.showModal(); });
   $("indicators-close").addEventListener("click", () => indicatorsDialog.close());
   renderIndicatorForm();
+
+  // ------------------------------------------------------------ Forex Profit Supreme: the Meter and the Clock
+  // (meter.js, decision 0042). The meter needs today's minutes of every dollar pair, so the other pairs are
+  // loaded the first time it is switched on. It is worked out at the close of the last revealed candle and
+  // reads only minutes that opened before it: no look-ahead, whichever pair is on screen.
+  const meterBox = $("fps-meter");
+  const meterWanted = meterSymbols(symbols.map((s) => s.symbol));
+  const meterSources = {}; // symbol -> its 1-minute candles
+  const meterFailed = [];
+  if (meterWanted.includes(manifest.symbol)) meterSources[manifest.symbol] = loaded.candles;
+  let meterLoading = null;
+  let meterQueued = false;
+  let meterFolded = recall(KEY_METER_FOLD, "open") === "folded";
+  function loadMeterPairs() {
+    if (!meterLoading) {
+      meterLoading = Promise.all(meterWanted.filter((s) => !meterSources[s]).map(async (s) => {
+        try { meterSources[s] = (await loadSymbol(s)).candles; } catch (err) { console.error(err); meterFailed.push(s); }
+      })).then(() => scheduleMeter());
+    }
+    return meterLoading;
+  }
+  function scheduleMeter() { // at most once a frame, however fast the replay plays
+    if (meterQueued) return;
+    meterQueued = true;
+    requestAnimationFrame(() => { meterQueued = false; renderMeter(); });
+  }
+  function refreshMeter() {
+    if (indicators.fps.on && indicators.fps.meter) loadMeterPairs();
+    scheduleMeter();
+  }
+  onTimeframeChange = scheduleMeter;
+  clock.onChange(() => scheduleMeter());
+  meterBox.addEventListener("click", (event) => {
+    if (!event.target.closest(".meter-head")) return;
+    meterFolded = !meterFolded;
+    remember(KEY_METER_FOLD, meterFolded ? "folded" : "open");
+    renderMeter();
+  });
+  const meterBar = (fraction, colour) => `<span class="meter-bar"><i style="width:${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%;background:${colour}"></i></span>`;
+  const strengthColour = (v) => (v >= 6 ? "#00c853" : v >= 4.5 ? "#c6d93a" : v >= 3 ? "#fdd835" : v >= 1.5 ? "#ff9800" : "#ef5350");
+  function renderMeter() {
+    const fps = indicators.fps;
+    const showMeter = fps.on && fps.meter, showClock = fps.on && fps.clock && clock.active;
+    meterBox.hidden = !(showMeter || showClock);
+    if (meterBox.hidden) return;
+    const legend = $("legend");
+    meterBox.style.top = `${legend.offsetTop + legend.offsetHeight + 6}px`; // under the legend, however many rows it has
+    const now = m5.time[clock.position - 1] + manifest.bar_seconds; // close of the last revealed candle
+    let clockText = "";
+    if (showClock && view.display.length) {
+      const left = secondsToClose(view.display.time[view.display.length - 1], timeframeOf(current).seconds, now);
+      clockText = `${current} candle closes in ${Math.floor(left / 60)} min${left % 60 ? ` ${left % 60} s` : ""}`;
+    }
+    let html = `<div class="meter-head" title="Click to ${meterFolded ? "open" : "fold"}">${showMeter ? "Supreme Meter" : "Supreme Clock"}` +
+      `${clockText ? ` <span class="muted">· ${clockText}</span>` : ""} <span class="meter-fold">${meterFolded ? "&#9656;" : "&#9662;"}</span></div>`;
+    if (showMeter && !meterFolded) {
+      const missing = meterWanted.filter((s) => !meterSources[s] && !meterFailed.includes(s));
+      if (missing.length) {
+        html += `<div class="muted meter-note">Loading ${missing.join(", ")}…</div>`;
+      } else {
+        const sources = Object.fromEntries(meterWanted.filter((s) => meterSources[s]).map((s) => [s, meterSources[s]]));
+        const m = meterAt(sources, now);
+        html += '<div class="meter-cols"><table class="meter-pairs"><tbody>' + m.pairs.map((p) => {
+          if (p.score === null) return `<tr class="muted"><td>${p.symbol}</td><td></td><td></td><td>–</td></tr>`;
+          const up = p.score > 0;
+          return `<tr${p.cross ? ' class="cross" title="worked out from the two dollar pairs"' : ""}><td>${p.symbol}</td>` +
+            `<td class="${up ? "up" : "down"}">${up ? "&#9650;" : "&#9660;"}</td>` +
+            `<td>${meterBar(Math.abs(p.score) / 100, up ? "#2962ff" : "#ef5350")}</td><td class="num">${p.score.toFixed(1)}</td></tr>`;
+        }).join("") + '</tbody></table><table class="meter-ccy"><tbody>' + m.currencies.map((c) => (c.strength === null
+          ? `<tr class="muted"><td>${c.currency}</td><td></td><td>–</td></tr>`
+          : `<tr><td>${c.currency}</td><td>${meterBar(c.strength / 9, strengthColour(c.strength))}</td><td class="num">${c.strength.toFixed(1)}</td></tr>`)).join("") +
+          "</tbody></table></div>" +
+          `<div class="muted meter-note">Today so far (broker day from 17:00 New York) at ${formatDateTime(now)} IST. ` +
+          `${m.currencies.length} currencies, ${m.pairs.length} pairs; italic ones are worked out from the dollar pairs.` +
+          `${meterFailed.length ? ` Could not load ${meterFailed.join(", ")}.` : ""}</div>`;
+      }
+    }
+    meterBox.innerHTML = html;
+  }
+  refreshMeter();
 
   // The setup finder's settings, at the bottom of the same dialog; kept in this browser.
   const setupInput = (key) => indicatorsDialog.querySelector(`[data-setup="${key}"]`);
