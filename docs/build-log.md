@@ -1968,3 +1968,23 @@ Python unchanged (no Python files touched); not run here (no pytest in Claude's 
 5. Tick the Meter: 8 currencies and 28 pairs, none in italics.
 
 **Decision:** [0045](decisions/0045-twenty-eight-pairs.md).
+
+## 6 Dec 2026: laptop and GitHub brought in line
+
+**Asked for (Jeevesh):** check that the ForexReplay on the laptop is up to date with GitHub; if not, commit everything and push so the two match.
+
+**Found (Claude):**
+- **`orderflow`:** 4 commits not on GitHub (Forex Profit Supreme, thin liquidity, linked replays, the 28 pairs), plus an uncommitted `--terminal` option for `python -m forex_replay bars`, and the 28 pairs' export: 112 data files, 159 MB.
+- **`main`:** 2 commits behind GitHub (the Claude workflow, pull request #4).
+- **`backtester`:** never pushed: 7 commits of the Asia Sweep backtester existed only on the laptop.
+- **Untracked local files:**
+  - `data_external/`: 736 MB of raw FXCM downloads
+  - `backtester/output/`: run outputs
+  - `.claude/`: Claude's preview settings
+
+**Done:**
+- Committed the `--terminal` option and the data. Decision 0045's open question (the data in git) was settled by Jeevesh's instruction.
+- The untracked local files are gitignored, not committed. They are too big or only meant for this laptop.
+- Pushed `orderflow` and `backtester`, and moved the laptop's `main` up to GitHub's.
+
+**Tests:** 194 Python and 260 JavaScript, all passing, before committing.

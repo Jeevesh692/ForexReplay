@@ -33,5 +33,5 @@
 
 - **The export** has to be run on the laptop with MT5 open and logged in (Claude cannot reach MT5).
 - **No real crosses have been opened in the app yet**, since none exist yet. The money is checked by tests on made-up candles only.
-- **Size in git:** `data/` exports are committed (CLAUDE.md). 23 more pairs add about 150 MB to the repository. Gitignoring the new ones and keeping them on the laptop is an option, but not decided.
+- **Size in git:** decided by Jeevesh on 6 Dec 2026 ("commit all of those things and push it"): the exports are committed, as CLAUDE.md says. The export of 6 Dec 2026 is 112 files, 159 MB: 23 new pairs, and newer files (to Dec 2026) for the 5 dollar pairs already in git, which the app merges with the older ones (the newer file wins).
 - **The website build** copies every pair: about 13 MB each.

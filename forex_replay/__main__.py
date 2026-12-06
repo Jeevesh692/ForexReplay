@@ -162,7 +162,7 @@ def cmd_bars(args) -> None:
     """The 28 currency pairs (decision 0045): export candles from the MT5 terminal into data/."""
     from .mt5bars import export
 
-    report = export([s.upper() for s in args.symbols] or None, args.date_from, args.years)
+    report = export([s.upper() for s in args.symbols] or None, args.date_from, args.years, terminal=args.terminal)
     done = [p for p, r in report.items() if "error" not in r]
     late = [p for p, r in report.items() if "warning" in r]
     print(f"\n{len(done)} pair(s) exported to data/. Start the app (or run: python -m forex_replay data) to build them.")
@@ -242,6 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
     bars.add_argument("symbols", nargs="*", help="e.g. EURGBP GBPJPY (default: all 28)")
     bars.add_argument("--from", dest="date_from", default="2025-07-31", help="first day of the 1-minute candles")
     bars.add_argument("--years", type=int, default=4, help="years of H1, H4 and D1 history")
+    bars.add_argument("--terminal", help="full path of the terminal64.exe to use, when more than one MetaTrader 5 is installed")
     bars.set_defaults(func=cmd_bars)
 
     flow = sub.add_parser("flow", help="order flow: build M1 bars, 15-second buckets and baselines from cached ticks")

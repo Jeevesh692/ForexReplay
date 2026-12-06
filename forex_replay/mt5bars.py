@@ -71,12 +71,19 @@ def write(path: Path, text: str) -> None:
         f.write(text)
 
 
-def export(pairs: list[str] | None = None, start: str = "2025-07-31", years: int = 4, out_dir: Path = DATA_DIR) -> dict:
+def export(pairs: list[str] | None = None, start: str = "2025-07-31", years: int = 4, out_dir: Path = DATA_DIR,
+           terminal: str | None = None) -> dict:
     """Export each pair. Returns {pair: {"M1": candles, "first": "...", "warning": ...} or {"error": ...}}."""
     import MetaTrader5 as mt5  # only here: the rest of the project does not need MT5 installed
 
-    if not mt5.initialize():
-        raise RuntimeError(f"MT5 did not start: {mt5.last_error()}. Open MetaTrader 5 and log in, then run this again.")
+    # terminal: the full path of the terminal64.exe to use, when more than one MetaTrader 5 is installed
+    if not (mt5.initialize(path=terminal) if terminal else mt5.initialize()):
+        code, text = mt5.last_error()
+        hint = ("MT5 answered but is not logged in to an account it can use. If more than one MetaTrader 5 is installed, "
+                "Python may have opened the wrong one: run again with --terminal \"<path to the FundedNext terminal64.exe>\". "
+                "Otherwise check the bottom-right corner of MT5 shows a connection, not 'Invalid account' or 'No connection'.") \
+            if code == -6 else "Open MetaTrader 5 and log in, then run this again."
+        raise RuntimeError(f"MT5 did not start: ({code}, {text!r}). {hint}")
     pairs = pairs or PAIRS
     begin = datetime.fromisoformat(start).replace(tzinfo=timezone.utc)
     end = datetime.now(timezone.utc) + timedelta(hours=12)  # past "now" on the server clock: everything there is
