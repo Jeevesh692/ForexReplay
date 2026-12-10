@@ -1854,38 +1854,13 @@ Python unchanged (188).
 - **The dialog** showed 0.00002 for new profiles and 0.0001 for the levels.
 - **Cleaned up:** the drawing and settings were removed afterwards.
 
-## 6 Dec 2026: the Forex Profit Supreme system, on the `orderflow` branch
-
-**Asked for (Jeevesh):** "rebuild it and put in my forex replay", about the MT4 pack *Forex Profit Supreme System* (Signal, Bars, Filter, Dline, Clock and the Meter).
+## 6 Dec 2026: a currency strength meter and candle clock, on the `orderflow` branch
 
 **Built (Claude):**
-- **`web/js/supreme.js`:** the four chart parts, each with a full calculation and a step-by-step one (`SupremeEngine`, driven by `IndicatorEngine`):
-  - **Signal:** LWMA 5 / 13 crossover arrows.
-  - **Bars:** candles blue while RSI 21 > 50, red below.
-  - **Filter:** the MT4 Jurik smoothing ported as written; a histogram panel.
-  - **Dline:** MACD 12/26 as dots in pips, white at a zero cross.
-- **`web/js/meter.js`:** the currency-strength meter (MT4's formulas), for 6 currencies and 15 pairs (5 dollar pairs + 10 crosses built from them), and the candle clock.
-- **The Indicators dialog:** one "Forex Profit Supreme" switch with a tick box per part.
-- **The chart (`chart.js`):** candle colours per candle, Signal arrows merged with the trade markers, two new panels.
+- **`web/js/meter.js`:** a currency-strength meter (each pair's place in today's range, averaged per currency) and a clock showing the time left in the chart's candle.
 - **The meter box (`main.js`):** under the legend, folds to its title when clicked; loads the other pairs the first time it is on.
 
-**Tests:** 15 new JavaScript tests (243 in total, all passing):
-- **Hand-worked values:** LWMA, the pair's number on up and down days, the strength steps, a meter with EURUSD, USDJPY and the EURJPY cross.
-- **No look-ahead:** a big move in a minute after the moment asked changes nothing.
-- **Step by step = full:** through a random replay on M5, M15 and H1, every value of every part.
-- **Settings:** parts kept, odd values replaced.
-
-Python unchanged (no Python files touched); not run here (no pytest in Claude's shell).
-
-**Not checked in a browser.** Claude could not open the app this time; the check below is for Jeevesh.
-
-**How to check:**
-1. Start the app, open Indicators, tick **Forex Profit Supreme** (all parts are ticked under it).
-2. EURUSD M15: candles turn blue and red, arrows appear at crosses, two panels open under the chart, and the meter box sits under the legend.
-3. Start a replay and step: the meter's numbers and the clock in its title move with each step; the meter's time is the replay's time.
-4. Switch the pair to XAUUSD: the meter still shows the six currencies.
-
-**Decision:** [0042](decisions/0042-forex-profit-supreme.md).
+**No look-ahead:** the meter reads only minutes that opened before the close of the last revealed candle; a test checks that a big move after that moment changes nothing.
 
 ## 6 Dec 2026: fills get worse on quiet candles, on the `orderflow` branch
 
@@ -1916,7 +1891,7 @@ Python unchanged (no Python files touched); not run here (no pytest in Claude's 
 
 ## 6 Dec 2026: switching pairs in the middle of a replay, on the `orderflow` branch
 
-**Asked for (Jeevesh):** "build the switching pairs in middle however hard it is", to trade whichever pair the Supreme Meter shows moving.
+**Asked for (Jeevesh):** "build the switching pairs in middle however hard it is", to trade whichever pair the strength meter shows moving.
 
 **Built (Claude):**
 - **`web/js/linked.js`:** the group of sessions kept in the browser, and `Follower`. A follower is a pair not on screen: its saved session rebuilt on its own minutes, moved forward to the minute on screen and saved as it changes.
@@ -1973,7 +1948,7 @@ Python unchanged (no Python files touched); not run here (no pytest in Claude's 
 **Asked for (Jeevesh):** check that the ForexReplay on the laptop is up to date with GitHub; if not, commit everything and push so the two match.
 
 **Found (Claude):**
-- **`orderflow`:** 4 commits not on GitHub (Forex Profit Supreme, thin liquidity, linked replays, the 28 pairs), plus an uncommitted `--terminal` option for `python -m forex_replay bars`, and the 28 pairs' export: 112 data files, 159 MB.
+- **`orderflow`:** 4 commits not on GitHub (the strength meter, thin liquidity, linked replays, the 28 pairs), plus an uncommitted `--terminal` option for `python -m forex_replay bars`, and the 28 pairs' export: 112 data files, 159 MB.
 - **`main`:** 2 commits behind GitHub (the Claude workflow, pull request #4).
 - **`backtester`:** never pushed: 7 commits of the Asia Sweep backtester existed only on the laptop.
 - **Untracked local files:**

@@ -15,7 +15,7 @@ import { DrawingLayer } from "./drawinglayer.js";
 import { jumpClock, jumpLabel, nextJump, SESSION_OPENS } from "./jump.js";
 import { BREAKOUT_TIMEFRAMES, BreakoutFinder, bufferPoints, describeBreakout } from "./breakout.js";
 import { cleanSetupRules, describeSetup, SetupFinder, setupJumpLimit, STORAGE_KEY as KEY_SETUPS } from "./setups.js";
-import { atr as atrOf, cleanIndicators, STORAGE_KEY as KEY_INDICATORS } from "./indicators.js";
+import { atr as atrOf, cleanIndicators, STORAGE_KEY as KEY_INDICATORS, STRENGTH_PARTS } from "./indicators.js";
 import { LayerGroup } from "./layergroup.js";
 import {
   cleanFibLevels, DrawingStore, FIB_LEVELS, fibLevelsOf, LINE_STYLES, loadSaved as loadSavedDrawings, moveHandle, PALETTE,
@@ -37,7 +37,6 @@ import { cleanFlowSettings, cleanProfileSettings, newProfileSettings, pipsToSlid
 import { cleanStateSettings, eventLabel, marketState, STATE_WORDS } from "./marketstate.js";
 import { bubbles as findBubbles, BubbleLayer, candleFlow, cleanFlowLayer, dayResets, divergences, FlowSeries, STORAGE_KEY as KEY_FLOW_LAYER } from "./orderflow.js";
 import { getSessions, sessionsBetween } from "./sessions.js";
-import { FPS_PARTS } from "./supreme.js";
 import { meterAt, meterSymbols, MinuteMonths, secondsToClose } from "./meter.js";
 import { clearGroup, combinedAccount, Follower, loadGroup, newGroupId, positionAt, saveGroup } from "./linked.js";
 import { cleanCostSettings, minTargetR, positionPlan, STORAGE_KEY as KEY_COSTS, stopLimits, warningText } from "./costs.js";
@@ -55,7 +54,7 @@ const KEY_LAYOUT = "forexreplay.layout";
 const KEY_SIDE_TF = "forexreplay.sidetimeframe";
 const KEY_DRAW_STYLES = "forexreplay.drawstyles";
 const KEY_FIB_DEFAULTS = "forexreplay.fibdefaults";
-const KEY_METER_FOLD = "forexreplay.fpsmeter"; // "folded" when the Supreme Meter is closed to its title
+const KEY_METER_FOLD = "forexreplay.strengthmeter"; // "folded" when the strength meter is closed to its title
 
 function remember(key, value) {
   try { localStorage.setItem(key, value); } catch { /* private mode: ignore */ }
@@ -1290,7 +1289,7 @@ async function boot() {
     drawings.clear();
   });
 
-  let onTimeframeChange = () => {}; // the Supreme Meter's clock (below) follows the timeframe
+  let onTimeframeChange = () => {}; // the strength meter's clock (below) follows the timeframe
   const tfButtons = [...$("timeframes").querySelectorAll("button")];
   function setTimeframe(tf, { keepPlace = true } = {}) {
     // Stay at the same place in history, unless you were at the newest candle: then stay at the newest.
@@ -1620,7 +1619,7 @@ async function boot() {
         indicatorsDialog.querySelector(`[data-buffer-note="${key}"]`).textContent = `for ${manifest.symbol}`;
       }
     }
-    for (const part of FPS_PARTS) indicatorsDialog.querySelector(`[data-fps="${part}"]`).checked = indicators.fps[part];
+    for (const part of STRENGTH_PARTS) indicatorsDialog.querySelector(`[data-strength="${part}"]`).checked = indicators.strength[part];
     indicatorsButton.classList.toggle("active", Object.values(indicators).some((s) => (Array.isArray(s) ? s.some((l) => l.on) : s.on)));
   }
   function applyIndicators() {
@@ -1647,7 +1646,7 @@ async function boot() {
         ...(buffer ? { buffers: { ...indicators[key].buffers, [manifest.symbol]: buffer.value } } : {}),
       };
     }
-    for (const part of FPS_PARTS) raw.fps[part] = indicatorsDialog.querySelector(`[data-fps="${part}"]`).checked;
+    for (const part of STRENGTH_PARTS) raw.strength[part] = indicatorsDialog.querySelector(`[data-strength="${part}"]`).checked;
     indicators = cleanIndicators(raw);
     remember(KEY_INDICATORS, JSON.stringify(indicators));
     for (const c of [chart, sidePane.chart]) if (c) c.setIndicators(indicators);
@@ -1662,11 +1661,11 @@ async function boot() {
   $("indicators-close").addEventListener("click", () => indicatorsDialog.close());
   renderIndicatorForm();
 
-  // ------------------------------------------------------------ Forex Profit Supreme: the Meter and the Clock
-  // (meter.js, decision 0042). The meter needs today's minutes of every dollar pair, so the other pairs are
+  // ------------------------------------------------------------ The currency strength meter and the candle clock
+  // (meter.js). The meter needs today's minutes of every dollar pair, so the other pairs are
   // loaded the first time it is switched on. It is worked out at the close of the last revealed candle and
   // reads only minutes that opened before it: no look-ahead, whichever pair is on screen.
-  const meterBox = $("fps-meter");
+  const meterBox = $("strength-meter");
   const meterWanted = meterSymbols(symbols.map((s) => s.symbol));
   // Pairs whose whole history is loaded anyway (the one on screen, the other pairs of a linked replay) are read
   // directly; for the rest only the month files around the moment are loaded (meter.js, MinuteMonths).
@@ -1694,8 +1693,8 @@ async function boot() {
   const meterBar = (fraction, colour) => `<span class="meter-bar"><i style="width:${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%;background:${colour}"></i></span>`;
   const strengthColour = (v) => (v >= 6 ? "#00c853" : v >= 4.5 ? "#c6d93a" : v >= 3 ? "#fdd835" : v >= 1.5 ? "#ff9800" : "#ef5350");
   function renderMeter() {
-    const fps = indicators.fps;
-    const showMeter = fps.on && fps.meter, showClock = fps.on && fps.clock && clock.active;
+    const strength = indicators.strength;
+    const showMeter = strength.on && strength.meter, showClock = strength.on && strength.clock && clock.active;
     meterBox.hidden = !(showMeter || showClock);
     if (meterBox.hidden) return;
     const legend = $("legend");
@@ -1706,7 +1705,7 @@ async function boot() {
       const left = secondsToClose(view.display.time[view.display.length - 1], timeframeOf(current).seconds, now);
       clockText = `${current} candle closes in ${Math.floor(left / 60)} min${left % 60 ? ` ${left % 60} s` : ""}`;
     }
-    let html = `<div class="meter-head" title="Click to ${meterFolded ? "open" : "fold"}">${showMeter ? "Supreme Meter" : "Supreme Clock"}` +
+    let html = `<div class="meter-head" title="Click to ${meterFolded ? "open" : "fold"}">${showMeter ? "Strength meter" : "Candle clock"}` +
       `${clockText ? ` <span class="muted">· ${clockText}</span>` : ""} <span class="meter-fold">${meterFolded ? "&#9656;" : "&#9662;"}</span></div>`;
     if (showMeter && !meterFolded) {
       const sources = {}, missing = [];
@@ -2205,7 +2204,7 @@ async function boot() {
         `<td><button class="plain bordered small" data-linked-switch="${f.symbol}">Switch</button></td></tr>`).join("") +
       linkedLoading.map((s) => `<tr><td>${s}</td><td colspan="3" class="muted">loading…</td></tr>`).join("") +
       "</tbody></table>" +
-      '<p class="muted small">Switch with the pair picker, a row here, or a pair in the Supreme Meter: the replay carries on at the same minute and these pairs keep running. Orders are sized from the balance of all pairs.</p>';
+      '<p class="muted small">Switch with the pair picker, a row here, or a pair in the strength meter: the replay carries on at the same minute and these pairs keep running. Orders are sized from the balance of all pairs.</p>';
   }
   onTradingRefresh = renderLinked;
   linkedBox.addEventListener("click", (event) => {

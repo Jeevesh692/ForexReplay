@@ -6,7 +6,6 @@
 // ever sees shifted times.
 
 import { cleanIndicators, IndicatorEngine } from "./indicators.js";
-import { FPS_COLOURS, signalArrows } from "./supreme.js";
 import { rgb, sessionsBetween } from "./sessions.js";
 import { formatDate, formatDateTime, IST_OFFSET_SECONDS } from "./time.js";
 import { indexAtOrBefore, timeframe as timeframeInfo } from "./timeframes.js";
@@ -49,10 +48,9 @@ export const INDICATOR_COLOURS = {
   bbUpper: "#26a69a", bbBasis: "#f57f17", bbLower: "#26a69a", // Bollinger: the two bands alike, the basis apart
   orMid: "#fdd835", orHigh: "#b39ddb", orLow: "#b39ddb", // opening range: a bright mid (the ORB stop), quiet high and low
   rvol: "#787b86", cvd: "#29b6f6", delta: "#787b86", // order flow (Phase 5): RVOL bars, the CVD line and its delta bars
-  fpsBars: "#2962ff", fpsSignal: "#00e5ff", fpsFilter: "#2962ff", fpsD: "#00e676", // Forex Profit Supreme (supreme.js, decision 0042)
 };
-const SUB_PANES = ["rsi", "atr", "rvol", "cvd", "fpsFilter", "fpsD"]; // panels under the chart, in this order
-const NOT_SERIES = ["legend", "barColour", "arrows"]; // lines shown another way: a legend value, candle colours, arrows
+const SUB_PANES = ["rsi", "atr", "rvol", "cvd"]; // panels under the chart, in this order
+const NOT_SERIES = ["legend"]; // lines shown another way: a legend value
 
 const DEFAULT_VISIBLE_BARS = 160;
 const GRAB_PIXELS = 5; // how close the mouse must be to a line to drag it
@@ -445,9 +443,9 @@ export class ChartView {
     this.showMarkers();
   }
 
-  /** Trade markers and the Supreme Signal's arrows, together (the painter takes one list). */
+  /** Trade markers, sorted by time (the painter takes one list). */
   showMarkers() {
-    this.markers.set([...(this.tradeMarkers || []), ...(this.signalMarkers || [])].sort((a, b) => a.time - b.time));
+    this.markers.set([...(this.tradeMarkers || [])].sort((a, b) => a.time - b.time));
   }
 
   candlePoint(i) {
@@ -456,9 +454,6 @@ export class ChartView {
       time: toChartTime(c.time[i]),
       open: c.price(c.open[i]), high: c.price(c.high[i]), low: c.price(c.low[i]), close: c.price(c.close[i]),
     };
-    const state = this.barColours ? this.barColours[i + this.offset] : 0; // the Supreme Bars: blue or red by RSI 21
-    if (state > 0) point.color = point.wickColor = FPS_COLOURS.up;
-    else if (state < 0) point.color = point.wickColor = FPS_COLOURS.down;
     return point;
   }
 
@@ -567,12 +562,6 @@ export class ChartView {
     if (line.pane === "rsi") return { time, value: v };
     if (line.pane === "rvol" || line.pane === "cvd") return line.colourOf ? { time, value: v, color: line.colourOf(v) } : { time, value: v };
     if (line.pane === "atr") return { time, value: v / this.pipPoints }; // ATR is shown in pips
-    if (line.pane === "fpsFilter" || line.pane === "fpsD") { // the Supreme's panels: a value and a colour per candle
-      const value = line.plotValue ? line.plotValue(v) : line.pane === "fpsD" ? v / this.pipPoints : v; // the Dline in pips
-      if (!Number.isFinite(value)) return { time };
-      const color = line.colourAt ? line.colourAt(i + this.offset) : line.colourOf ? line.colourOf(v) : undefined;
-      return color ? { time, value, color } : { time, value };
-    }
     return { time, value: v / 10 ** this.digits };
   }
 
@@ -586,7 +575,6 @@ export class ChartView {
     // ADR levels are for intraday charts: on D1 a day is one candle, so they say nothing (lines and legend alike).
     if (this.timeframe === "D1") lines = lines.filter((l) => l.id !== "adrHigh" && l.id !== "adrLow");
     this.indicatorLines = lines; // the legend shows every value, ADR included
-    this.drawSupremeCandles(lines, from, to);
     lines = lines.filter((l) => !NOT_SERIES.includes(l.pane)); // ADR itself is a number in the legend, not a line
     // Panels under the chart are numbered in order. When the set changes (RSI switched off while ATR stays),
     // the panel lines are made again so each lands in the right panel.
@@ -608,11 +596,9 @@ export class ChartView {
         series = this.chart.addSeries(line.style === "histogram" ? this.lib.HistogramSeries : this.lib.LineSeries, {
           color: line.colour || INDICATOR_COLOURS[line.id], lineWidth: panel || line.id === "orMid" ? 2 : 1, priceLineVisible: false,
           lineStyle: level ? this.lib.LineStyle.Dashed : this.lib.LineStyle.Solid,
-          crosshairMarkerVisible: false, lastValueVisible: line.pane !== "fpsFilter", title: line.label,
+          crosshairMarkerVisible: false, lastValueVisible: true, title: line.label,
           priceFormat: { type: "price", precision, minMove: 1 / 10 ** precision },
-          autoscaleInfoProvider: line.pane === "rsi" ? () => ({ priceRange: { minValue: 0, maxValue: 100 } })
-            : line.pane === "fpsFilter" ? () => ({ priceRange: { minValue: 0, maxValue: 1 } }) : undefined,
-          ...(line.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 2 } : {}), // the Dline is drawn as dots
+          autoscaleInfoProvider: line.pane === "rsi" ? () => ({ priceRange: { minValue: 0, maxValue: 100 } }) : undefined,
           ...(line.overlay ? { priceScaleId: line.id } : {}), // its own scale, low in the panel (the delta bars under the CVD line)
         }, panel ? panes.indexOf(line.pane) + 1 : 0);
         if (line.overlay) series.priceScale().applyOptions({ scaleMargins: { top: 0.6, bottom: 0 } });
@@ -621,12 +607,9 @@ export class ChartView {
             series.createPriceLine({ price: value, color: "#4a4e5a", lineWidth: 1, lineStyle: this.lib.LineStyle.Dashed, axisLabelVisible: true, title: "" });
           }
         }
-        if (line.pane === "fpsD") {
-          series.createPriceLine({ price: 0, color: "#4a4e5a", lineWidth: 1, lineStyle: this.lib.LineStyle.Dashed, axisLabelVisible: false, title: "" });
-        }
         if (panel) {
           const pane = this.chart.panes()[panes.indexOf(line.pane) + 1];
-          if (pane) pane.setHeight(line.pane === "fpsFilter" ? 50 : 110);
+          if (pane) pane.setHeight(110);
         }
         this.indicatorSeries.set(line.id, series);
         this.seriesPane.set(line.id, line.pane);
@@ -643,27 +626,6 @@ export class ChartView {
     }
   }
 
-  /**
-   * The Supreme Bars and Signal (supreme.js): candle colours and arrows rather than lines. Candles get their
-   * colour in candlePoint, so the ones that changed are sent again; arrows are made for the window on screen
-   * only (a 1-minute chart has thousands of crosses), and sent when they change.
-   */
-  drawSupremeCandles(lines, from, to) {
-    const bars = lines.find((l) => l.pane === "barColour");
-    const had = !!this.barColours;
-    this.barColours = bars ? bars.values : null;
-    if (bars || had) {
-      if (from === null || !bars || !had) this.series.setData(Array.from({ length: this.candles.length }, (_, i) => this.candlePoint(i)));
-      else for (let i = Math.max(from, this.offset); i <= to; i++) this.series.update(this.candlePoint(i - this.offset));
-    }
-    const signal = lines.find((l) => l.pane === "arrows");
-    const arrows = signal ? signalArrows(signal.values, this.offset, this.offset + this.candles.length).map(({ index, up }) => ({
-      time: this.full.time[index], above: !up, colour: up ? FPS_COLOURS.arrowUp : FPS_COLOURS.arrowDown, shape: up ? "arrowUp" : "arrowDown", text: "",
-    })) : [];
-    const key = arrows.length ? `${arrows.length}:${arrows[0].time}:${arrows[arrows.length - 1].time}:${arrows[arrows.length - 1].above}` : "";
-    if (key !== this.arrowKey) { this.arrowKey = key; this.signalMarkers = arrows; this.showMarkers(); }
-  }
-
   /** The indicators' values at candle i, for the legend: [{ id, label, value text, colour }]. */
   indicatorValues(i) {
     i += this.offset; // window candle -> every candle
@@ -671,7 +633,6 @@ export class ChartView {
       id: l.id, label: l.label, colour: l.colour || INDICATOR_COLOURS[l.id],
       text: !Number.isFinite(l.values[i]) ? "–" : l.format ? l.format(l.values[i]) : l.pane === "rsi" ? l.values[i].toFixed(1)
         : l.id === "atr" || l.id === "adr" ? `${(l.values[i] / this.pipPoints).toFixed(1)} pips`
-          : l.id === "fpsD" ? `${(l.values[i] / this.pipPoints).toFixed(2)} pips`
           : (l.values[i] / 10 ** this.digits).toFixed(this.digits),
     }));
   }

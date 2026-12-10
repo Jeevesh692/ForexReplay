@@ -786,29 +786,29 @@ table.calendar .count { color: var(--muted); font-size: 11.5px; }
 .draw-detail input[type="range"] { width: 110px; }
 #draw-detail-text { min-width: 70px; color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* ---------- the Forex Profit Supreme Meter and Clock (meter.js, decision 0042) ---------- */
-.fps-meter {
+/* ---------- the currency strength meter and candle clock (meter.js) ---------- */
+.strength-meter {
   position: absolute; z-index: 6; top: 64px; left: 12px; max-width: calc(100% - 110px);
   background: rgba(30, 34, 45, 0.94); border: 1px solid var(--border); border-radius: 6px;
   padding: 4px 8px 6px; font-size: 11.5px; font-variant-numeric: tabular-nums;
 }
-.fps-meter[hidden] { display: none; }
-.fps-meter .meter-head { cursor: pointer; font-weight: 600; white-space: nowrap; user-select: none; }
-.fps-meter .meter-head .muted { font-weight: 400; }
-.fps-meter .meter-fold { color: var(--muted); margin-left: 4px; }
-.fps-meter .meter-cols { display: flex; gap: 12px; align-items: flex-start; margin-top: 4px; }
-.fps-meter table { border-collapse: collapse; }
-.fps-meter td { padding: 0 4px; line-height: 15px; }
-.fps-meter td.num { text-align: right; min-width: 38px; }
-.fps-meter td.up { color: #2962ff; }
-.fps-meter td.down { color: var(--down); }
-.fps-meter tr.cross td:first-child { font-style: italic; color: var(--muted); }
-.fps-meter .meter-bar { display: inline-block; width: 60px; height: 8px; background: var(--panel-2); border-radius: 2px; vertical-align: middle; }
-.fps-meter .meter-bar i { display: block; height: 100%; border-radius: 2px; }
-.fps-meter .meter-note { margin-top: 4px; max-width: 420px; white-space: normal; }
-.fps-meter tr.switchable { cursor: pointer; }
-.fps-meter tr.switchable:hover td { background: var(--panel-2); }
-.fps-meter tr.on-screen td:first-child { font-weight: 600; }
+.strength-meter[hidden] { display: none; }
+.strength-meter .meter-head { cursor: pointer; font-weight: 600; white-space: nowrap; user-select: none; }
+.strength-meter .meter-head .muted { font-weight: 400; }
+.strength-meter .meter-fold { color: var(--muted); margin-left: 4px; }
+.strength-meter .meter-cols { display: flex; gap: 12px; align-items: flex-start; margin-top: 4px; }
+.strength-meter table { border-collapse: collapse; }
+.strength-meter td { padding: 0 4px; line-height: 15px; }
+.strength-meter td.num { text-align: right; min-width: 38px; }
+.strength-meter td.up { color: #2962ff; }
+.strength-meter td.down { color: var(--down); }
+.strength-meter tr.cross td:first-child { font-style: italic; color: var(--muted); }
+.strength-meter .meter-bar { display: inline-block; width: 60px; height: 8px; background: var(--panel-2); border-radius: 2px; vertical-align: middle; }
+.strength-meter .meter-bar i { display: block; height: 100%; border-radius: 2px; }
+.strength-meter .meter-note { margin-top: 4px; max-width: 420px; white-space: normal; }
+.strength-meter tr.switchable { cursor: pointer; }
+.strength-meter tr.switchable:hover td { background: var(--panel-2); }
+.strength-meter tr.on-screen td:first-child { font-weight: 600; }
 
 /* ---------- linked replays: the other pairs of the run (linked.js, decision 0044) ---------- */
 .linked { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }

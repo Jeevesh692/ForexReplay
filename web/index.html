@@ -106,7 +106,7 @@
       <div class="hint" id="hint" hidden></div>
       <div class="setup-card" id="setup-card" hidden></div>
       <div class="state-box" id="state-box" hidden></div>
-      <div class="fps-meter" id="fps-meter" hidden></div>
+      <div class="strength-meter" id="strength-meter" hidden></div>
       <input class="text-editor" id="text-editor" type="text" autocomplete="off" hidden aria-label="Text note">
       <div class="draw-bar" id="draw-bar" hidden>
         <span id="draw-bar-text"></span>
@@ -506,16 +506,12 @@
           <label>buffer <input type="number" data-buffer="or" min="0" step="any" style="width:80px"></label> <span data-buffer-note="or"></span>
           (the first M5 candle opening 10:00&ndash;10:55 New York to close beyond the range &plusmn; buffer; green if it is a
           displacement candle: body &ge; 60% of its range and range &ge; half the opening range. M1, M5 and M15 charts)</td></tr>
-      <tr><td><label class="check"><input type="checkbox" data-ind="fps"> <i class="swatch" style="background:#2962ff"></i> Forex Profit Supreme</label></td>
+      <tr><td><label class="check"><input type="checkbox" data-ind="strength"> <i class="swatch" style="background:#2962ff"></i> Strength meter</label></td>
         <td></td>
-        <td class="muted">the MT4 system, rebuilt from its files: tick the parts to show.
-          <label class="check inline-check"><input type="checkbox" data-fps="signal"> Signal</label> arrows where LWMA 5 crosses LWMA 13;
-          <label class="check inline-check"><input type="checkbox" data-fps="bars"> Bars</label> candles blue while RSI 21 is above 50, red below;
-          <label class="check inline-check"><input type="checkbox" data-fps="filter"> Filter</label> a Jurik-smoothed trend histogram in a panel;
-          <label class="check inline-check"><input type="checkbox" data-fps="dline"> Dline</label> MACD 12/26 as dots in a panel (white on a cross);
-          <label class="check inline-check"><input type="checkbox" data-fps="meter"> Meter</label> each currency's strength today, from every
+        <td class="muted">tick the parts to show.
+          <label class="check inline-check"><input type="checkbox" data-strength="meter"> Meter</label> each currency's strength today, from every
           pair there are minutes for (all 28 once exported with <code>python -m forex_replay bars</code>; click a pair to switch to it);
-          <label class="check inline-check"><input type="checkbox" data-fps="clock"> Clock</label> time left in the chart's candle, in a replay</td></tr>
+          <label class="check inline-check"><input type="checkbox" data-strength="clock"> Clock</label> time left in the chart's candle, in a replay</td></tr>
     </tbody></table>
     <h3 class="ind-group">Setup finder <span class="muted">the RSI + Bollinger reversal setup, found on closed 4-hour candles whatever chart is on screen</span></h3>
     <table class="grid indicator-table setup-table"><tbody>

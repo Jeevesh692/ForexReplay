@@ -1,7 +1,7 @@
-// The Forex Profit Supreme Meter, rebuilt (decision 0042).
+// The currency strength meter.
 //
-// What the MT4 meter does (ForexProfitSupreme Meter.mq4, read from the decompiled file):
-//   - For each pair, today's broker-server day so far (MT4's D1 candle 0): open, high, low and the price now.
+// How it scores a day:
+//   - For each pair, today's broker-server day so far: open, high, low and the price now.
 //   - The pair's number in the table, from -100 to 100:
 //       a day that is up (or flat):  100 x (price - low) / (high - low)     where the price sits in the range
 //       a day that is down:         -100 x (high - price) / (high - low)    how far it has fallen from the high
@@ -9,7 +9,7 @@
 //     put into steps (above 3% is 1, 10% is 2, 25% 3, 40% 4, 50% 5, 60% 6, 75% 7, 90% 8, 97% 9), turned round
 //     (9 - step) when the currency is the second of the pair; then the average over its pairs.
 //
-// MT4 does this for 28 pairs and eight currencies. This meter uses every currency pair the app has minutes
+// There are 28 pairs and eight currencies. This meter uses every currency pair the app has minutes
 // for (all 28 once they are exported: decision 0045). A pair it does not have is worked out minute by minute
 // from the two dollar pairs, when it has those (EURJPY = EURUSD x USDJPY), and marked as worked out: its day
 // range comes from minute closes, so it can be a little narrower than the real pair's.

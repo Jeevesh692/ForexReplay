@@ -2,13 +2,13 @@
 
 - **Date:** 6 Dec 2026
 - **Status:** accepted
-- **Decided by:** Jeevesh Prakash ("build the switching pairs in middle however hard it is", to trade whichever pair the Supreme Meter shows moving), with Claude on how (marked below)
+- **Decided by:** Jeevesh Prakash ("build the switching pairs in middle however hard it is", to trade whichever pair the strength meter shows moving), with Claude on how (marked below)
 
 ## What changed
 
 During a replay on 1-minute candles, choosing another pair no longer ends the run. Three places do the switch:
 - the pair picker
-- a pair's row in the Supreme Meter
+- a pair's row in the strength meter
 - the **Switch** button in the new "Linked pairs" box
 
 What happens on a switch:

@@ -2,7 +2,7 @@
 
 - **Date:** 6 Dec 2026
 - **Status:** accepted; the data itself is still to be exported on Jeevesh's laptop
-- **Decided by:** Jeevesh Prakash ("28 currencies ... those data have not been done", to trade whichever pair the Supreme Meter shows moving), with Claude on how (marked below)
+- **Decided by:** Jeevesh Prakash ("28 currencies ... those data have not been done", to trade whichever pair the strength meter shows moving), with Claude on how (marked below)
 
 ## What changed
 
@@ -25,7 +25,7 @@
 - **Why at those moments** (Claude's call): a balance must not drift after a trade has closed, and a rebuild must come out the same.
 - **What the app needs:** the dollar pair has to be there too. Opening a cross without it says which pair to export.
 
-**The Supreme Meter** reads every pair there are minutes for, real crosses included. It works a pair out from the dollar pairs only when it has no minutes of its own.
+**The strength meter** reads every pair there are minutes for, real crosses included. It works a pair out from the dollar pairs only when it has no minutes of its own.
 - **Light loading** (Claude's call): loading 28 whole histories in the browser would be about 350 MB. It loads only the month files covering the three days up to the moment, about 1 MB a pair.
 - **Switching:** clicking any real pair in the meter switches to it, crosses included.
 
