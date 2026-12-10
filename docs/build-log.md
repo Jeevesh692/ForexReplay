@@ -487,7 +487,6 @@ In the in-app browser:
 **Built (Claude):**
 - **README** rewritten around v2: what it does, how to run it, how it is tested (the three recorded comparisons), how it was built and who decided what, the architecture, what is not done, and v1 as its own section with its results unchanged.
 - **Screenshots** of the real app for the README (`docs/app-v2.jpg`, `docs/analytics-v2.jpg`). They were taken in the in-app browser on a throwaway journal, which was deleted afterwards. The analytics screenshot is labelled as a scripted test run, not a strategy.
-- **`docs/cv.md`:** a one-line and a three-line CV entry, worded around what Jeevesh did (the code was written by Claude), with the seven ideas to be ready to explain in an interview.
 - **`docs/release-notes-v2.0.0.md`:** release notes to paste into a GitHub release.
 - Version 2.0.0 (was 2.0.0-dev), and the git tag `v2.0.0`.
 - **Fix:** the analytics page showed a sideways scrollbar; its own vertical scrollbar took 5 px of width. It no longer scrolls sideways.
