@@ -24,6 +24,13 @@
 //  * Part of an open trade can be closed at the current price. The result in R
 //    is then the size-weighted average of every part.
 //
+// Thin liquidity (decision 0043). Each candle can come with two numbers, both 0
+// by default (then nothing above changes):
+//  * `slip` (points): market and stop entries, and stop-loss exits, fill that much
+//    worse. Never beyond the candle's own high or low.
+//  * `depth` (points): limit entries and take-profit exits fill only when the
+//    market trades THROUGH their price by that much; a touch is not enough.
+//
 // web/tests/broker.test.mjs replays scenarios recorded from the Python engine
 // and requires identical results.
 
@@ -220,19 +227,19 @@ export class Broker {
    * larger of it and the configured minimum spread is used.
    * Returns the trades closed on this candle.
    */
-  processCandle(time, o, h, l, candleSpread = 0) {
+  processCandle(time, o, h, l, candleSpread = 0, slip = 0, depth = 0) {
     const spread = Math.max(this.spread, candleSpread);
     const closed = [];
     for (const trade of this.trades) {
       if (trade.status === Status.PENDING) {
-        if (!this.tryFill(trade, time, o, h, l, spread)) continue;
+        if (!this.tryFill(trade, time, o, h, l, spread, slip, depth)) continue;
         if (this.onFill) this.onFill(trade);
         const wholeCandle = trade.orderType === OrderType.MARKET;
         if (wholeCandle) this.trackExcursion(trade, h, l, spread);
-        if (this.checkExit(trade, time, o, h, l, spread, wholeCandle, !wholeCandle)) closed.push(trade);
+        if (this.checkExit(trade, time, o, h, l, spread, wholeCandle, !wholeCandle, slip, depth)) closed.push(trade);
       } else if (trade.status === Status.OPEN) {
         this.trackExcursion(trade, h, l, spread);
-        if (this.checkExit(trade, time, o, h, l, spread, true, false)) closed.push(trade);
+        if (this.checkExit(trade, time, o, h, l, spread, true, false, slip, depth)) closed.push(trade);
       }
     }
     return closed;
@@ -260,26 +267,29 @@ export class Broker {
     }
   }
 
-  tryFill(trade, time, o, h, l, spread) {
+  tryFill(trade, time, o, h, l, spread, slip = 0, depth = 0) {
     if (trade.side === Side.BUY) { // buys fill at the ask
       o += spread; h += spread; l += spread;
     }
     const price = trade.orderPrice;
-    let fill = null;
+    const buy = trade.side === Side.BUY;
+    const taker = trade.orderType !== OrderType.LIMIT; // market and stop orders take the price; they slip
+    let base = null; // the fill before slippage
     trade.filledAtOpen = false;
 
-    if (trade.orderType === OrderType.MARKET) fill = o;
-    else if (trade.side === Side.BUY && trade.orderType === OrderType.LIMIT && l <= price) fill = Math.min(price, o);
-    else if (trade.side === Side.BUY && trade.orderType === OrderType.STOP && h >= price) fill = Math.max(price, o);
-    else if (trade.side === Side.SELL && trade.orderType === OrderType.LIMIT && h >= price) fill = Math.max(price, o);
-    else if (trade.side === Side.SELL && trade.orderType === OrderType.STOP && l <= price) fill = Math.min(price, o);
+    if (trade.orderType === OrderType.MARKET) base = o;
+    else if (buy && trade.orderType === OrderType.LIMIT && l <= price - depth) base = Math.min(price, o);
+    else if (buy && trade.orderType === OrderType.STOP && h >= price) base = Math.max(price, o);
+    else if (!buy && trade.orderType === OrderType.LIMIT && h >= price + depth) base = Math.max(price, o);
+    else if (!buy && trade.orderType === OrderType.STOP && l <= price) base = Math.min(price, o);
 
-    if (fill === null) return false;
+    if (base === null) return false;
+    const fill = taker && slip ? (buy ? Math.min(base + slip, h) : Math.max(base - slip, l)) : base;
     trade.status = Status.OPEN;
     trade.entryPrice = fill;
     trade.entryTime = time;
     trade.bestPrice = trade.worstPrice = fill;
-    trade.filledAtOpen = fill === o;
+    trade.filledAtOpen = base === o;
     return true;
   }
 
@@ -296,7 +306,7 @@ export class Broker {
     }
   }
 
-  checkExit(trade, time, o, h, l, spread, allowTp, fillCandle) {
+  checkExit(trade, time, o, h, l, spread, allowTp, fillCandle, slip = 0, depth = 0) {
     o = this.exitQuote(trade.side, o, spread);
     h = this.exitQuote(trade.side, h, spread);
     l = this.exitQuote(trade.side, l, spread);
@@ -305,19 +315,19 @@ export class Broker {
 
     if (trade.side === Side.BUY) {
       if (l <= trade.stopLoss) {
-        this.exit(trade, time, gapOk ? Math.min(trade.stopLoss, o) : trade.stopLoss, ExitReason.STOP_LOSS);
+        this.exit(trade, time, Math.max((gapOk ? Math.min(trade.stopLoss, o) : trade.stopLoss) - slip, l), ExitReason.STOP_LOSS);
         return true;
       }
-      if (allowTp && h >= trade.takeProfit) {
+      if (allowTp && h >= trade.takeProfit + depth) {
         this.exit(trade, time, Math.max(trade.takeProfit, o), ExitReason.TAKE_PROFIT);
         return true;
       }
     } else {
       if (h >= trade.stopLoss) {
-        this.exit(trade, time, gapOk ? Math.max(trade.stopLoss, o) : trade.stopLoss, ExitReason.STOP_LOSS);
+        this.exit(trade, time, Math.min((gapOk ? Math.max(trade.stopLoss, o) : trade.stopLoss) + slip, h), ExitReason.STOP_LOSS);
         return true;
       }
-      if (allowTp && l <= trade.takeProfit) {
+      if (allowTp && l <= trade.takeProfit - depth) {
         this.exit(trade, time, Math.min(trade.takeProfit, o), ExitReason.TAKE_PROFIT);
         return true;
       }

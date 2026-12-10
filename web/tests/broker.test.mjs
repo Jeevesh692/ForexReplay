@@ -18,7 +18,8 @@ function replay(scenario) {
   }
   const rejected = [];
   scenario.candles.forEach(([o, h, l, c], i) => {
-    broker.processCandle(i, o, h, l);
+    const [slip, depth] = scenario.liquidity ? scenario.liquidity[i] : [0, 0];
+    broker.processCandle(i, o, h, l, 0, slip, depth);
     for (const action of byIndex.get(i) || []) {
       if (action.action === "market" || action.action === "pending") {
         try {
@@ -189,4 +190,38 @@ test("a partial close must leave something open", () => {
   assert.throws(() => broker.partialClose(trade, 1, 1, 110000), InvalidOrder);
   assert.throws(() => broker.partialClose(trade, 0, 1, 110000), InvalidOrder);
   assert.equal(trade.partials.length, 0);
+});
+
+// ----- thin liquidity (decision 0043) --------------------------------------------------------------------
+test("thin liquidity: a limit that is only touched does not fill; one traded through does, at its price", () => {
+  const broker = new Broker();
+  const t = broker.pendingOrder(Side.BUY, 109950, 109850, 110200, 0, 110000);
+  broker.processCandle(1, 110000, 110010, 109950, 0, 0, 3); // touches 109950, needs 109947
+  assert.equal(t.status, Status.PENDING);
+  broker.processCandle(2, 109990, 110000, 109940, 0, 0, 3); // trades to 109940
+  assert.equal(t.status, Status.OPEN);
+  assert.equal(t.entryPrice, 109950);
+});
+
+test("thin liquidity: market and stop orders and stop losses slip, but never past the candle", () => {
+  const broker = new Broker();
+  const m = broker.marketOrder(Side.BUY, 109800, 110400, 0, 110000);
+  const s = broker.pendingOrder(Side.SELL, 109900, 110100, 109500, 0, 110000); // a sell stop below
+  broker.processCandle(1, 110000, 110030, 109880, 0, 12, 0);
+  assert.equal(m.entryPrice, 110012, "market buy: open + 12 points");
+  assert.equal(s.entryPrice, 109888, "sell stop: 109900 - 12");
+  broker.processCandle(2, 109850, 109860, 109790, 0, 50, 0); // the buy's stop at 109800 is hit, 50 points of slip
+  assert.equal(m.exitPrice, 109790, "slip of 50 would go below the candle's low: it stops at the low");
+});
+
+test("thin liquidity off (0, 0) gives exactly the old fills", () => {
+  const run = (slip, depth) => {
+    const b = new Broker();
+    const t = b.pendingOrder(Side.SELL, 110050, 110150, 109900, 0, 110000);
+    b.processCandle(1, 110000, 110050, 109990, 0, slip, depth);
+    b.processCandle(2, 110040, 110054, 109890, 0, slip, depth);
+    return [t.entryPrice, t.exitPrice, t.exitReason];
+  };
+  assert.deepEqual(run(0, 0), [110050, 109900, "TAKE_PROFIT"]);
+  assert.deepEqual(run(0, 5), [null, null, null], "with a 5-point trade-through the touch at 110050 is not a fill");
 });

@@ -222,3 +222,22 @@ def test_trades_saved_before_v2_still_load():
         del old[key]
     trade = Trade.from_dict(old)
     assert trade.initial_stop == trade.stop_loss and trade.remaining == 1.0 and trade.partials == []
+
+
+# ----- thin liquidity (decision 0043) -----------------------------------------------------------------
+def test_thin_liquidity_limit_needs_trade_through_and_fills_at_its_price():
+    b = broker()
+    t = b.pending_order(Side.BUY, 1.0995, 1.0985, 1.1020, 0, 1.1000)
+    b.process_candle(1, 1.1000, 1.1001, 1.0995, slip=0.0, depth=0.0003)  # only touched
+    assert t.status is Status.PENDING
+    b.process_candle(2, 1.0999, 1.1000, 1.0991, slip=0.0, depth=0.0003)  # traded through
+    assert t.status is Status.OPEN and t.entry_price == pytest.approx(1.0995)
+
+
+def test_thin_liquidity_stop_loss_slips_but_not_past_the_candle():
+    b = broker()
+    t = b.market_order(Side.BUY, 1.0980, 1.1040, 0, 1.1000)
+    b.process_candle(1, 1.1000, 1.1003, 1.0990, slip=0.0002)
+    assert t.entry_price == pytest.approx(1.1002)
+    b.process_candle(2, 1.0985, 1.0986, 1.0979, slip=0.0005)
+    assert t.exit_reason is ExitReason.STOP_LOSS and t.exit_price == pytest.approx(1.0979)

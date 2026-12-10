@@ -25,6 +25,7 @@ FIXTURE = PROJECT_ROOT / "web" / "tests" / "fixtures" / "broker_golden.json"
 POINTS = Instrument(symbol="EURUSD", pip_size=10.0, digits=0)  # prices in points: 1 pip = 10 points
 SEED = 20261003
 SCENARIOS = 120
+THIN_SCENARIOS = 60  # more, with thin-liquidity slippage and depth on every candle (decision 0043)
 CANDLES = 60
 
 
@@ -124,8 +125,14 @@ def trade_record(trade) -> dict:
     }
 
 
-def run_scenario(rng: random.Random, number: int) -> dict:
+def make_liquidity(rng: random.Random) -> list[list[int]]:
+    """[slip, depth] in points for each candle: usually small, sometimes a very thin candle."""
+    return [[rng.choice([0, 0, 1, 2, 4, 9, 25]), rng.choice([0, 0, 1, 3, 6, 15])] for _ in range(CANDLES)]
+
+
+def run_scenario(rng: random.Random, number: int, thin: bool = False) -> dict:
     candles = make_candles(rng)
+    liquidity = make_liquidity(rng) if thin else None
     spread = rng.choice([0, 0, 3, 8, 15])
     broker = Broker(POINTS)
     broker.spread = float(spread)  # set in points directly, no float conversion from pips
@@ -134,7 +141,8 @@ def run_scenario(rng: random.Random, number: int) -> dict:
 
     actions = []
     for i, (o, h, l, c) in enumerate(candles):
-        broker.process_candle(i, float(o), float(h), float(l))
+        slip, depth = liquidity[i] if liquidity else (0, 0)
+        broker.process_candle(i, float(o), float(h), float(l), float(slip), float(depth))
         if i == CANDLES - 1:
             break
         bid = float(c)
@@ -182,6 +190,7 @@ def run_scenario(rng: random.Random, number: int) -> dict:
         "name": f"scenario-{number}",
         "spread_points": spread,
         "candles": candles,
+        **({"liquidity": liquidity} if liquidity else {}),
         "actions": actions,
         "trades": [trade_record(t) for t in broker.trades],
         "close_order": close_order,
@@ -191,6 +200,7 @@ def run_scenario(rng: random.Random, number: int) -> dict:
 def build_fixture() -> dict:
     rng = random.Random(SEED)
     scenarios = [run_scenario(rng, n) for n in range(SCENARIOS)]
+    scenarios += [run_scenario(rng, n, thin=True) for n in range(SCENARIOS, SCENARIOS + THIN_SCENARIOS)]
     trades = [t for s in scenarios for t in s["trades"]]
     summary = {
         "scenarios": len(scenarios),
@@ -208,6 +218,7 @@ def build_fixture() -> dict:
         "moves_accepted": sum(a["action"] == "modify" and not a["rejected"] for s in scenarios for a in s["actions"]),
         "moves_rejected": sum(a["action"] == "modify" and a["rejected"] for s in scenarios for a in s["actions"]),
         "stopped_in_profit": sum(t["exit_reason"] == "STOP_LOSS" and t["result_r"] > 0 for t in trades),
+        "thin_scenarios": sum("liquidity" in s for s in scenarios),
     }
     return {"generator": "forex_replay/golden.py", "seed": SEED, "units": "points", "summary": summary,
             "scenarios": scenarios}
@@ -233,8 +244,10 @@ def replay_recorded(scenario: dict) -> list[dict]:
     for action in scenario["actions"]:
         by_index.setdefault(action["index"], []).append(action)
 
+    liquidity = scenario.get("liquidity")
     for i, (o, h, l, c) in enumerate(scenario["candles"]):
-        broker.process_candle(i, float(o), float(h), float(l))
+        slip, depth = liquidity[i] if liquidity else (0, 0)
+        broker.process_candle(i, float(o), float(h), float(l), float(slip), float(depth))
         for action in by_index.get(i, []):
             kind = action["action"]
             if kind in ("market", "pending"):

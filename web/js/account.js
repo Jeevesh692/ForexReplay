@@ -32,7 +32,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   riskPercent: 1,
   fixedLots: 0.1,
   commissionPerLot: 4, // $ per lot, round turn (Jeevesh's broker)
+  commissionPerSide: false, // true: the $ per lot is charged on the way in and again on the way out (twice)
   minSpreadPips: 0,
+  // Thin liquidity (liquidity.js, decision 0043): off unless switched on, so saved backtests rebuild as they were.
+  thinFills: false,
+  slipPips: 0.1, // slippage of market and stop orders at normal volume; grows as the candle gets thinner
+  depthPips: 0.2, // how far the price must trade through a limit or a target at normal volume
+  thinCap: 5, // the thinnest a candle counts as (5 = a fifth of the usual volume or less)
 });
 
 const LIMITS = {
@@ -41,6 +47,9 @@ const LIMITS = {
   fixedLots: [0.01, 1000],
   commissionPerLot: [0, 1000],
   minSpreadPips: [0, 1000],
+  slipPips: [0, 50],
+  depthPips: [0, 50],
+  thinCap: [1, 20],
 };
 
 /** Fill gaps and replace nonsense with defaults, so a damaged saved value can never break the app. */
@@ -54,6 +63,8 @@ export function cleanSettings(raw) {
     if (raw[key] !== null && raw[key] !== "" && Number.isFinite(value) && value >= low && value <= high) out[key] = value;
   }
   if (raw.sizeMode === "risk" || raw.sizeMode === "lots") out.sizeMode = raw.sizeMode;
+  if (typeof raw.commissionPerSide === "boolean") out.commissionPerSide = raw.commissionPerSide;
+  if (typeof raw.thinFills === "boolean") out.thinFills = raw.thinFills;
   out.fixedLots = Math.round(out.fixedLots * LOT_UNITS) / LOT_UNITS;
   return out;
 }
@@ -76,12 +87,43 @@ export function pointValuePerLot(digits) {
  * like EURUSD), or a function of the price in points when the profit is in another currency and has to be
  * converted (dollar first, like USDJPY: 100,000 units x 0.001 yen = 100 yen per point, / price in yen = dollars).
  */
-export function pointValueFor(symbol, digits, contractSize = CONTRACT_SIZE) {
+export function pointValueFor(symbol, digits, contractSize = CONTRACT_SIZE, dollarsPer = null) {
   // contractSize: units in one lot, from the data (100,000 for currency pairs; 100 ounces for gold, so on
   // XAUUSD with 2 digits a point of $0.01 is worth 100 x $0.01 = $1 a lot).
   if (symbol.slice(3) === "USD") return contractSize / 10 ** digits;
   if (symbol.slice(0, 3) === "USD") return (pricePoints) => contractSize / pricePoints;
-  throw new Error(`${symbol}: money for a pair without the dollar needs another rate; not supported.`);
+  // A pair without the dollar (decision 0045): a point is worth contract / 10^digits of the SECOND currency
+  // (EURGBP: 1 pound per point per lot), turned into dollars at that currency's rate at the moment it happens.
+  // dollarsPer(currency, index): dollars for one unit of the currency at candle `index` (dollarRate below).
+  if (!dollarsPer) throw new Error(`${symbol}: money for a pair without the dollar needs the second currency's dollar rate.`);
+  const quote = symbol.slice(3);
+  const perPoint = contractSize / 10 ** digits;
+  return (pricePoints, index) => {
+    if (index === null || index === undefined) throw new Error(`${symbol}: money needs the moment it happens at.`);
+    return perPoint * dollarsPer(quote, index);
+  };
+}
+
+/** The dollar pair that prices `currency` in dollars (GBP: GBPUSD; JPY: USDJPY), from those in `symbols`, or null. */
+export function dollarPairFor(currency, symbols) {
+  return [`${currency}USD`, `USD${currency}`].find((s) => symbols.includes(s)) || null;
+}
+
+/**
+ * dollarsPer for pointValueFor: one unit of the currency in dollars at candle `index` of `times` (the replay's
+ * candles), read from its dollar pair's latest minute at or before that candle (never a later one).
+ * pair: the dollar pair's symbol; candles: its candles (Candles, prices in points).
+ */
+export function dollarRate(times, pair, candles) {
+  const scale = 10 ** candles.digits;
+  return (currency, index) => {
+    const t = times.time[index];
+    let lo = 0, hi = candles.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (candles.time[mid] <= t) lo = mid + 1; else hi = mid; }
+    const k = Math.max(0, lo - 1); // before its first minute: its first price
+    const price = candles.close[k] / scale;
+    return pair.startsWith("USD") ? 1 / price : price;
+  };
 }
 
 /**
@@ -109,7 +151,8 @@ export class Account {
    */
   constructor(settings, pointValue) {
     this.settings = cleanSettings(settings);
-    this.pointValue = pointValue; // a number, or a function of the price (pointValueFor)
+    this.pointValue = pointValue; // a number, or a function of the price (and, for pairs without the dollar, the moment)
+    this.now = () => null; // the candle "now" is, for money on pairs without the dollar (set by Trading)
     this.sizes = new Map(); // trade id -> { units, commissionPerLot, riskPercent | null }
   }
 
@@ -145,21 +188,26 @@ export class Account {
     return {
       units,
       riskMoney: this.money(units, riskPoints, price),
-      commission: this.commissionFor(units, s.commissionPerLot),
+      commission: this.commissionFor(units, this.roundTripPerLot()),
       riskPercent: s.sizeMode === "risk" ? s.riskPercent : null,
     };
   }
 
   /** Dollars per point per lot at a price (points); the same at every price on a pair quoted in dollars. */
-  pv(price) {
+  pv(price, index = null) {
     if (typeof this.pointValue !== "function") return this.pointValue;
     if (!(price > 0)) throw new Error("This pair's money needs the price it happens at.");
-    return this.pointValue(price);
+    return this.pointValue(price, index ?? this.now());
   }
 
   /** Dollars for `points` of price movement on `units` x 0.01 lots, converted at `price` when the pair needs it. */
-  money(units, points, price = null) {
-    return units * points * this.pv(price) / LOT_UNITS;
+  money(units, points, price = null, index = null) {
+    return units * points * this.pv(price, index) / LOT_UNITS;
+  }
+
+  /** Commission for a round trip of one lot: the setting, twice when it is charged per side. */
+  roundTripPerLot() {
+    return this.settings.commissionPerLot * (this.settings.commissionPerSide ? 2 : 1);
   }
 
   commissionFor(units, perLot) {
@@ -169,7 +217,7 @@ export class Account {
   /** Remember the size of a trade the engine has just accepted. */
   attach(trade, sized) {
     this.sizes.set(trade.id, {
-      units: sized.units, commissionPerLot: this.settings.commissionPerLot, riskPercent: sized.riskPercent,
+      units: sized.units, commissionPerLot: this.roundTripPerLot(), riskPercent: sized.riskPercent, // kept with the trade: a later change does not rewrite it
     });
   }
 
@@ -190,7 +238,7 @@ export class Account {
 
   /** Money at risk between the planned entry and the stop that defines 1R. */
   riskMoney(trade) {
-    return this.money(this.units(trade), trade.plannedRisk, trade.plannedEntry);
+    return this.money(this.units(trade), trade.plannedRisk, trade.plannedEntry, trade.placedTime);
   }
 
   /** Money already banked: closed parts (or the whole trade once closed), minus commission. */
@@ -204,19 +252,19 @@ export class Account {
     const direction = trade.side === Side.BUY ? 1 : -1;
     const units = this.units(trade);
     let total = 0;
-    for (const part of trade.partials) total += this.money(units, part.fraction * (part.price - trade.entryPrice) * direction, part.price);
+    for (const part of trade.partials) total += this.money(units, part.fraction * (part.price - trade.entryPrice) * direction, part.price, part.time);
     if (trade.status === Status.CLOSED) {
-      total += this.money(units, trade.remaining * (trade.exitPrice - trade.entryPrice) * direction, trade.exitPrice);
+      total += this.money(units, trade.remaining * (trade.exitPrice - trade.entryPrice) * direction, trade.exitPrice, trade.exitTime);
     }
     return total - this.commission(trade);
   }
 
   /** Profit or loss of the part still open, at the current price. */
-  unrealized(trade, bid, spread) {
+  unrealized(trade, bid, spread, index = null) {
     if (trade.status !== Status.OPEN) return 0;
     const exit = trade.side === Side.BUY ? bid : bid + spread;
     const direction = trade.side === Side.BUY ? 1 : -1;
-    return this.money(this.units(trade), trade.remaining * ((exit - trade.entryPrice) * direction), exit);
+    return this.money(this.units(trade), trade.remaining * ((exit - trade.entryPrice) * direction), exit, index);
   }
 
   /** What the trade is worth in total right now (or was worth when it closed), after commission. */

@@ -18,22 +18,28 @@
 import { Account, DEFAULT_SETTINGS } from "./account.js";
 import { Broker, InvalidOrder, OrderType, Side, Status } from "./broker.js";
 import { Challenge, CHALLENGE_EXIT, Outcome } from "./challenge.js";
+import { Liquidity } from "./liquidity.js";
 
 export class Trading {
   /**
-   * @param {object} options { m5: Candles, clock: ReplayClock, pipPoints, pointValue, settings, challenge, onChange() }
+   * @param {object} options { m5: Candles, clock: ReplayClock, pipPoints, pointValue, settings, challenge, barSeconds, onChange() }
    *   pointValue: dollars per point per lot. settings: account settings (see account.js).
    *   challenge: challenge rules (see challenge.js) for the runs this starts, or null.
    */
-  constructor({ m5, clock, pipPoints = 10, pointValue = 1, settings = DEFAULT_SETTINGS, challenge = null, onChange = () => {} }) {
+  constructor({ m5, clock, pipPoints = 10, pointValue = 1, settings = DEFAULT_SETTINGS, challenge = null, barSeconds = 60, onChange = () => {} }) {
     this.m5 = m5;
+    this.liquidity = new Liquidity(m5, pipPoints, barSeconds); // thin-liquidity fills, when the account has them on
     this.clock = clock;
     this.pipPoints = pipPoints;
     this.account = new Account(settings, pointValue);
+    this.account.now = () => this.nowIndex; // money on pairs without the dollar is converted at the moment
     this.minSpreadPoints = Math.round(this.account.settings.minSpreadPips * pipPoints);
     this.onChange = onChange;
     this.broker = this.newBroker();
     this.actions = []; // [{ at: UTC time of the live candle, kind, ... }] in the order they happened
+    // Money banked on the other pairs of a linked replay (linked.js, decision 0044). Orders are sized from this
+    // pair's balance plus this, and each action records it, so a rebuild sizes the same way.
+    this.elsewhere = 0;
     this.startSettings = { ...this.account.settings }; // the account settings the run started with
     this.challengeRules = challenge; // rules for the next run; changed by the panel between replays
     this.challenge = this.newChallenge();
@@ -52,6 +58,7 @@ export class Trading {
   /** Start a fresh run (called when a new replay starts). */
   reset() {
     this.broker = this.newBroker();
+    this.elsewhere = 0;
     this.account.reset();
     this.actions = [];
     this.startSettings = { ...this.account.settings };
@@ -63,6 +70,7 @@ export class Trading {
   adopt(rebuilt) {
     this.broker = rebuilt.broker;
     this.account = rebuilt.account;
+    this.account.now = () => this.nowIndex;
     this.actions = rebuilt.actions;
     this.startSettings = rebuilt.startSettings;
     this.minSpreadPoints = rebuilt.minSpreadPoints;
@@ -74,7 +82,7 @@ export class Trading {
   /** Write down an action that just succeeded, at the live candle (the furthest the replay has reached). */
   record(kind, data = {}) {
     const at = this.m5.time[this.clock.furthest - 1];
-    this.actions.push({ at, kind, ...data });
+    this.actions.push({ at, kind, ...data, ...(this.elsewhere ? { elsewhere: this.elsewhere } : {}) });
     if (!this.challenge) return;
     if (kind === "place") this.challenge.traded(at);
     this.checkChallenge(this.clock.furthest - 1, false); // a close can bank the target
@@ -82,6 +90,7 @@ export class Trading {
 
   /** Repeat a recorded action (used when a saved run is rebuilt). */
   apply(action) {
+    this.elsewhere = action.elsewhere || 0; // what the other pairs of a linked replay had banked at the time
     switch (action.kind) {
       case "place": return this.place(action.order);
       case "close": return this.closeTrade(action.id);
@@ -130,7 +139,8 @@ export class Trading {
     const m = this.m5;
     for (let i = from; i < to; i++) {
       if (this.challenge) this.challenge.beginCandle(m.time[i], this.balance);
-      this.broker.processCandle(i, m.open[i], m.high[i], m.low[i], m.spread[i]);
+      const [slip, depth] = this.liquidity.at(i, this.account.settings);
+      this.broker.processCandle(i, m.open[i], m.high[i], m.low[i], m.spread[i], slip, depth);
       if (this.challenge && this.challenge.running) this.checkChallenge(i, true);
     }
     this.onChange();
@@ -147,7 +157,7 @@ export class Trading {
     let equityLow = this.balance;
     for (const t of open) {
       const bid = !worst ? m.close[i] : (t.side === Side.BUY ? m.low[i] : m.high[i]);
-      equityLow += this.account.unrealized(t, bid, spread);
+      equityLow += this.account.unrealized(t, bid, spread, i);
     }
     const outcome = this.challenge.check(m.time[i], { balance: this.balance, equityLow, open: open.length });
     if (outcome === Outcome.FAILED) {
@@ -195,7 +205,7 @@ export class Trading {
    */
   preview({ side, type, price, stopLoss }) {
     const entry = this.plannedEntry({ side, type, price });
-    return this.account.size(Math.abs(entry - stopLoss), this.balance, entry);
+    return this.account.size(Math.abs(entry - stopLoss), this.balance + this.elsewhere, entry);
   }
 
   /**
@@ -256,7 +266,7 @@ export class Trading {
       const entry = trade.orderType === OrderType.MARKET ? trade.plannedEntry : (changes.price ?? trade.orderPrice);
       const stop = changes.stopLoss ?? trade.stopLoss;
       Broker.validate(trade.side, entry, stop, changes.takeProfit ?? trade.takeProfit);
-      sized = this.account.size(Math.abs(entry - stop), this.balance, entry);
+      sized = this.account.size(Math.abs(entry - stop), this.balance + this.elsewhere, entry);
       if (sized.error) throw new InvalidOrder(sized.error);
     }
     this.broker.modify(trade, this.bid, { price: null, ...changes }, this.spread);

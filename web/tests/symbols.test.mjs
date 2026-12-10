@@ -18,7 +18,7 @@ test("a point is worth $1 a lot on pairs quoted in dollars, and 100 yen in dolla
   assert.equal(pointValueFor("AUDUSD", 5), 1); // quoted in dollars, like EURUSD
   const cad = pointValueFor("USDCAD", 5); // profit in Canadian dollars: 1 CAD a point per lot, / price = US dollars
   near(cad(137000), 100000 / 137000, "at 1.37000"); // $0.73 a point, $7.30 a pip
-  assert.throws(() => pointValueFor("EURGBP", 5), /needs another rate/);
+  assert.throws(() => pointValueFor("EURGBP", 5), /second currency.s dollar rate/);
 });
 
 test("gold: 100 ounces a lot, so a $0.01 point is $1 a lot and a $10 stop on 1% of $10,000 is 0.10 lots", () => {
@@ -59,4 +59,41 @@ test("EURUSD money is unchanged: the same numbers with or without a price", () =
   const account = new Account({ startingBalance: 10000, sizeMode: "risk", riskPercent: 1, commissionPerLot: 4 }, pointValueFor("EURUSD", 5));
   assert.equal(account.size(100, 10000).units, account.size(100, 10000, 108500).units);
   assert.equal(account.money(100, 50), account.money(100, 50, 108500));
+});
+
+// ----- pairs without the dollar (decision 0045) -----------------------------------------------------------
+test("pairs without the dollar: a point is worth the second currency, in dollars at that moment", async () => {
+  const { Candles } = await import("../js/data.js");
+  const { dollarPairFor, dollarRate } = await import("../js/account.js");
+  const minutes = (digits, closes) => {
+    const c = new Candles(closes.length, digits);
+    closes.forEach((v, i) => { c.time[i] = 1000 + 60 * i; c.close[i] = v; });
+    return c;
+  };
+  assert.equal(dollarPairFor("GBP", ["GBPUSD", "EURUSD"]), "GBPUSD");
+  assert.equal(dollarPairFor("JPY", ["USDJPY"]), "USDJPY");
+  assert.equal(dollarPairFor("CHF", ["EURUSD"]), null);
+  const cross = minutes(5, [85000, 85010, 85020]); // EURGBP's own candles: their times are what the rate follows
+  const gbpusd = minutes(5, [125000, 126000, 127000]);
+  const eurgbp = pointValueFor("EURGBP", 5, 100000, dollarRate(cross, "GBPUSD", gbpusd));
+  near(eurgbp(85000, 0), 1.25, "1 pound a point per lot at GBPUSD 1.25000");
+  near(eurgbp(85000, 2), 1.27, "converted at the moment: GBPUSD 1.27000 by then");
+  assert.throws(() => eurgbp(85000, null), /needs the moment/);
+  const usdjpy = minutes(3, [150000, 150000, 150000]);
+  const gbpjpy = pointValueFor("GBPJPY", 3, 100000, dollarRate(cross, "USDJPY", usdjpy));
+  near(gbpjpy(190000, 1), 100 / 150, "100 yen a point per lot, at 150 yen a dollar");
+});
+
+test("a cross trade's money: risk at the moment it was placed, the result at the moment it closed", async () => {
+  const { Candles } = await import("../js/data.js");
+  const { dollarRate } = await import("../js/account.js");
+  const c = new Candles(3, 5);
+  [125000, 125000, 130000].forEach((v, i) => { c.time[i] = 1000 + 60 * i; c.close[i] = v; });
+  const pv = pointValueFor("EURGBP", 5, 100000, dollarRate(c, "GBPUSD", c));
+  const account = new Account({ startingBalance: 10000, sizeMode: "lots", fixedLots: 1, commissionPerLot: 0 }, pv);
+  const trade = { id: 1, side: "BUY", status: "CLOSED", entryPrice: 85000, exitPrice: 85100, remaining: 1, partials: [],
+    plannedRisk: 100, plannedEntry: 85000, placedTime: 0, exitTime: 2 };
+  account.attach(trade, { units: 100, riskPercent: null });
+  near(account.riskMoney(trade), 100 * 1.25, "100 points of risk at GBPUSD 1.25 when placed");
+  near(account.realized(trade), 100 * 1.30, "100 points won, banked at GBPUSD 1.30 when it closed");
 });
